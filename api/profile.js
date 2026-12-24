@@ -45,6 +45,10 @@ async function ensureSchema(sql) {
       updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `;
+  await sql`
+    ALTER TABLE player_profiles
+      ADD COLUMN IF NOT EXISTS cosmetics JSONB NOT NULL DEFAULT '{"skin":"default","soundPack":"classic","titleId":"auto"}'
+  `;
   _schemaReady = true;
 }
 
@@ -90,6 +94,16 @@ function sanitizeUpgrades(raw) {
   };
 }
 
+function sanitizeBossKills(raw) {
+  const keys = ['slime', 'frost', 'golem', 'sentinel', 'dragon', 'ascended'];
+  const out = {};
+  for (const k of keys) {
+    const val = Math.max(0, Math.floor(Number(raw?.[k]) || 0));
+    if (val > 0) out[k] = val;
+  }
+  return out;
+}
+
 function sanitizeStats(raw) {
   const pos = (v) => Math.max(0, Math.floor(Number(v) || 0));
   return {
@@ -98,7 +112,29 @@ function sanitizeStats(raw) {
     battleWins: pos(raw?.battleWins),
     bestFloor: pos(raw?.bestFloor),
     runsPlayed: pos(raw?.runsPlayed),
-    bestAscension: Math.min(5, pos(raw?.bestAscension))
+    bestAscension: Math.min(5, pos(raw?.bestAscension)),
+    maxTile: Math.min(65536, pos(raw?.maxTile)),
+    bossKills: sanitizeBossKills(raw?.bossKills)
+  };
+}
+
+function sanitizeCosmetics(raw) {
+  const validSkins = new Set(['default', 'frost', 'ember', 'void']);
+  const validPacks = new Set(['classic', 'gameboy', 'arcade', 'chimes']);
+  const validTitles = new Set([
+    'auto',
+    'slimebreaker',
+    'frostbane',
+    'stonebreaker',
+    'iron_breaker',
+    'dragonslayer',
+    'void_walker',
+    'apex_forger'
+  ]);
+  return {
+    skin: validSkins.has(raw?.skin) ? raw.skin : 'default',
+    soundPack: validPacks.has(raw?.soundPack) ? raw.soundPack : 'classic',
+    titleId: validTitles.has(raw?.titleId) ? raw.titleId : 'auto'
   };
 }
 
@@ -113,6 +149,7 @@ function formatProfileRow(row) {
     upgrades: sanitizeUpgrades(row.upgrades),
     unlockedRelics: Array.isArray(row.unlocked_relics) ? row.unlocked_relics : [],
     stats: sanitizeStats(row.stats),
+    cosmetics: sanitizeCosmetics(row.cosmetics),
     saveVersion: Math.max(1, Number(row.save_version) || 1)
   };
 }
@@ -185,6 +222,7 @@ export async function POST(request) {
         ? local.unlockedRelics.slice(0, 32)
         : [];
       const stats = sanitizeStats(local.stats);
+      const cosmetics = sanitizeCosmetics(local.cosmetics);
       const saveVersion = Math.max(1, Math.floor(Number(local.saveVersion) || 1));
 
       let syncCode = generateSyncCode();
@@ -197,13 +235,14 @@ export async function POST(request) {
       const inserted = await sql`
         INSERT INTO player_profiles (
           player_id, sync_code, nickname, xp, level, shards,
-          upgrades, unlocked_relics, stats, save_version, created_at, updated_at
+          upgrades, unlocked_relics, stats, cosmetics, save_version, created_at, updated_at
         )
         VALUES (
           ${playerId}, ${syncCode}, ${nickname}, ${xp}, ${level}, ${shards},
           ${JSON.stringify(upgrades)}::jsonb,
           ${JSON.stringify(unlockedRelics)}::jsonb,
           ${JSON.stringify(stats)}::jsonb,
+          ${JSON.stringify(cosmetics)}::jsonb,
           ${saveVersion}, NOW(), NOW()
         )
         ON CONFLICT (player_id) DO UPDATE SET updated_at = NOW()
@@ -232,6 +271,7 @@ export async function POST(request) {
         ? p.unlockedRelics.slice(0, 32)
         : [];
       const stats = sanitizeStats(p.stats);
+      const cosmetics = sanitizeCosmetics(p.cosmetics);
       const saveVersion = Math.max(1, Math.floor(Number(p.saveVersion) || 1));
 
       const syncCode = normalizeSyncCode(p.syncCode) || generateSyncCode();
@@ -239,13 +279,14 @@ export async function POST(request) {
       const rows = await sql`
         INSERT INTO player_profiles (
           player_id, sync_code, nickname, xp, level, shards,
-          upgrades, unlocked_relics, stats, save_version, created_at, updated_at
+          upgrades, unlocked_relics, stats, cosmetics, save_version, created_at, updated_at
         )
         VALUES (
           ${playerId}, ${syncCode}, ${nickname}, ${xp}, ${level}, ${shards},
           ${JSON.stringify(upgrades)}::jsonb,
           ${JSON.stringify(unlockedRelics)}::jsonb,
           ${JSON.stringify(stats)}::jsonb,
+          ${JSON.stringify(cosmetics)}::jsonb,
           ${saveVersion}, NOW(), NOW()
         )
         ON CONFLICT (player_id) DO UPDATE SET
@@ -265,6 +306,10 @@ export async function POST(request) {
             ELSE player_profiles.unlocked_relics
           END,
           stats = EXCLUDED.stats,
+          cosmetics = CASE
+            WHEN EXCLUDED.save_version >= player_profiles.save_version THEN EXCLUDED.cosmetics
+            ELSE player_profiles.cosmetics
+          END,
           save_version = GREATEST(player_profiles.save_version, EXCLUDED.save_version),
           updated_at = NOW()
         RETURNING *

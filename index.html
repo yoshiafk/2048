@@ -33,6 +33,10 @@
         var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         var theme = saved || (prefersDark ? 'dark' : 'light');
         document.documentElement.setAttribute('data-theme', theme);
+        var savedSkin = localStorage.getItem('y2048_skin_v1');
+        if (savedSkin && savedSkin !== 'default') {
+          document.documentElement.setAttribute('data-skin', savedSkin);
+        }
         var meta = document.getElementById('meta-theme-color');
         if (meta) meta.setAttribute('content', theme === 'dark' ? '#141311' : '#F2EDE2');
       } catch (e) {}
@@ -272,6 +276,7 @@
           <div class="rival-info">
             <div class="rival-top">
               <span id="rival-name" class="rival-name">Rival</span>
+              <span id="rival-title-tag" class="rival-title-tag is-hidden"></span>
               <span id="battle-transport" class="transport-badge">AI</span>
             </div>
             <div class="rival-metrics">
@@ -351,6 +356,7 @@
               <span id="overlay-kicker" class="overlay-kicker">VICTORY</span>
               <h2 id="overlay-title" class="overlay-title">2048 Forged</h2>
               <p id="overlay-subtitle" class="overlay-subtitle">Keep merging to push your high score even further.</p>
+              <div id="overlay-gift-banner" class="overlay-gift-banner is-hidden"></div>
               <div id="overlay-stats" class="overlay-stats is-hidden"></div>
               <div id="relic-draft-list" class="relic-draft-list is-hidden"></div>
               <div id="overlay-actions" class="overlay-actions">
@@ -437,53 +443,117 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
 
-  <!-- Hero Profile & Neon Cloud Save Modal (No Sign-Up Needed) -->
+  <!-- Hero Vault, Gifts & Global Hall of Fame Modal (No Sign-Up Needed) -->
   <div id="profile-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
-    <div class="modal-sheet">
+    <div class="modal-sheet modal-sheet-vault">
       <div class="modal-header">
-        <h2 id="profile-modal-title" class="modal-title">Hero &amp; Cloud Save</h2>
-        <button id="btn-close-profile" class="icon-btn" type="button" aria-label="Close profile">
+        <h2 id="profile-modal-title" class="modal-title">Hero Vault</h2>
+        <button id="btn-close-profile" class="icon-btn" type="button" aria-label="Close vault">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
           </svg>
         </button>
       </div>
+
+      <div class="vault-tabs" role="tablist" aria-label="Hero Vault sections">
+        <button id="vault-tab-hero" class="vault-tab is-active" role="tab" aria-selected="true" type="button">Hero</button>
+        <button id="vault-tab-gifts" class="vault-tab" role="tab" aria-selected="false" type="button">
+          Gifts
+          <span id="vault-gifts-count" class="vault-tab-badge">0</span>
+        </button>
+        <button id="vault-tab-hall" class="vault-tab" role="tab" aria-selected="false" type="button">Champions</button>
+      </div>
+
       <div class="modal-body profile-body">
-        <div class="profile-summary-box">
-          <div class="profile-summary-top">
-            <strong id="modal-rank-title">Lv.1 Novice</strong>
-            <span id="modal-shards-count" class="shards-pill">0</span>
+        <!-- Tab 1: Hero Profile & Cloud Save -->
+        <div id="vault-panel-hero" class="vault-panel">
+          <div class="profile-summary-box">
+            <div class="profile-summary-top">
+              <strong id="modal-rank-title">Lv.1 Novice</strong>
+              <span id="modal-shards-count" class="shards-pill">0</span>
+            </div>
+            <div class="xp-track">
+              <div id="modal-xp-fill" class="xp-fill" style="width: 0%"></div>
+            </div>
+            <span id="modal-xp-text" class="profile-xp-sub">0 / 125 XP</span>
           </div>
-          <div class="xp-track">
-            <div id="modal-xp-fill" class="xp-fill" style="width: 0%"></div>
+
+          <label class="lobby-field">
+            <span class="lobby-label">Hero Name</span>
+            <input id="profile-nickname-input" class="lobby-input" type="text" maxlength="16" placeholder="Player" autocomplete="off">
+          </label>
+
+          <div class="profile-stats-grid">
+            <div class="overlay-stat-box"><strong id="pstat-floor">F0</strong><span>Best Floor</span></div>
+            <div class="overlay-stat-box"><strong id="pstat-classic">0</strong><span>Classic Best</span></div>
+            <div class="overlay-stat-box"><strong id="pstat-battles">0</strong><span>Battle Wins</span></div>
           </div>
-          <span id="modal-xp-text" class="profile-xp-sub">0 / 125 XP</span>
+
+          <div class="sync-card">
+            <div class="sync-card-head">
+              <span class="lobby-label">Cloud Sync Code (No Sign-Up)</span>
+              <span id="modal-cloud-status" class="cloud-status-tag">Synced</span>
+            </div>
+            <div class="sync-code-row">
+              <code id="modal-sync-code" class="sync-code-value">••••-••••</code>
+              <button id="btn-copy-sync-code" class="action-pill" type="button">Copy</button>
+            </div>
+            <p class="sync-hint">Progress, unlocked Gifts, and active Quest runs auto-save to cloud. Load your code on another device:</p>
+            <div class="join-row">
+              <input id="link-sync-input" class="lobby-input code-input" type="text" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters">
+              <button id="btn-link-sync" class="action-pill action-pill-accent" type="button">Load</button>
+            </div>
+          </div>
         </div>
 
-        <label class="lobby-field">
-          <span class="lobby-label">Hero Name</span>
-          <input id="profile-nickname-input" class="lobby-input" type="text" maxlength="16" placeholder="Player" autocomplete="off">
-        </label>
+        <!-- Tab 2: Earnable Gifts (Themes, 8-Bit Sound Packs, Titles & Boss Trophies) -->
+        <div id="vault-panel-gifts" class="vault-panel is-hidden">
+          <div class="gift-section">
+            <div class="gift-section-head">
+              <span class="lobby-label">Board Themes</span>
+              <span class="shrine-hint">Applies in all modes</span>
+            </div>
+            <div id="vault-skins-list" class="gift-grid"></div>
+          </div>
 
-        <div class="profile-stats-grid">
-          <div class="overlay-stat-box"><strong id="pstat-floor">F0</strong><span>Best Floor</span></div>
-          <div class="overlay-stat-box"><strong id="pstat-classic">0</strong><span>Classic Best</span></div>
-          <div class="overlay-stat-box"><strong id="pstat-battles">0</strong><span>Battle Wins</span></div>
+          <div class="gift-section">
+            <div class="gift-section-head">
+              <span class="lobby-label">8-Bit Sound Packs</span>
+              <span class="shrine-hint">Tap to equip &amp; preview</span>
+            </div>
+            <div id="vault-sounds-list" class="gift-grid"></div>
+          </div>
+
+          <div class="gift-section">
+            <div class="gift-section-head">
+              <span class="lobby-label">Hero Titles</span>
+              <span class="shrine-hint">Shown in Battle &amp; Hall</span>
+            </div>
+            <div id="vault-titles-list" class="title-pills-grid"></div>
+          </div>
+
+          <div class="gift-section">
+            <div class="gift-section-head">
+              <span class="lobby-label">Boss Trophy Wall</span>
+              <span class="shrine-hint">Export collectible PNG</span>
+            </div>
+            <div id="vault-trophies-list" class="trophy-grid"></div>
+          </div>
         </div>
 
-        <div class="sync-card">
-          <div class="sync-card-head">
-            <span class="lobby-label">Cloud Sync Code (No Sign-Up)</span>
-            <span id="modal-cloud-status" class="cloud-status-tag">Synced</span>
+        <!-- Tab 3: Global Neon Hall of Fame -->
+        <div id="vault-panel-hall" class="vault-panel is-hidden">
+          <div class="hall-cta-box">
+            <div class="hall-cta-copy">
+              <strong id="hall-cta-title">Wall of Champions</strong>
+              <p id="hall-cta-desc">Clear Floor 5 (2048 Dragon) in Quest mode to etch your name, Boss Crest, and Title onto the global wall.</p>
+            </div>
+            <button id="btn-hall-claim" class="btn-primary hall-claim-btn" type="button" disabled>
+              Locked (Clear F5)
+            </button>
           </div>
-          <div class="sync-code-row">
-            <code id="modal-sync-code" class="sync-code-value">••••-••••</code>
-            <button id="btn-copy-sync-code" class="action-pill" type="button">Copy</button>
-          </div>
-          <p class="sync-hint">Progress auto-saves to cloud. Paste your Sync Code on another device to carry your Hero, Upgrades, and active Quest run over:</p>
-          <div class="join-row">
-            <input id="link-sync-input" class="lobby-input code-input" type="text" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters">
-            <button id="btn-link-sync" class="action-pill action-pill-accent" type="button">Load</button>
+          <div id="hall-list" class="hall-list">
+            <p class="hall-empty">Loading Champions…</p>
           </div>
         </div>
       </div>

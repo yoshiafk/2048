@@ -4,6 +4,7 @@
  */
 
 import { getLevelFromXp, getRankTitle, getUpgradeCost, SHRINE_UPGRADES } from './quest.js';
+import { DEFAULT_COSMETICS, sanitizeCosmetics } from './rewards.js';
 
 const STORAGE_KEYS = {
   profile: 'y2048_profile_v1',
@@ -33,8 +34,11 @@ function createDefaultProfile(nickname = 'Player') {
       battleWins: 0,
       bestFloor: 0,
       runsPlayed: 0,
-      bestAscension: 0
+      bestAscension: 0,
+      maxTile: 0,
+      bossKills: {}
     },
+    cosmetics: { ...DEFAULT_COSMETICS },
     saveVersion: 1
   };
 }
@@ -113,8 +117,11 @@ export class ProfileStore {
               bestFloor: 0,
               runsPlayed: 0,
               bestAscension: 0,
+              maxTile: 0,
+              bossKills: {},
               ...(parsed.stats || {})
-            }
+            },
+            cosmetics: sanitizeCosmetics(parsed.cosmetics)
           };
         }
       }
@@ -129,6 +136,9 @@ export class ProfileStore {
       localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(profile));
       if (profile.nickname) {
         localStorage.setItem('y2048_nickname_v1', profile.nickname);
+      }
+      if (profile.cosmetics?.skin) {
+        localStorage.setItem('y2048_skin_v1', profile.cosmetics.skin);
       }
     } catch {}
   }
@@ -161,6 +171,27 @@ export class ProfileStore {
     const clean = String(name || '').trim().slice(0, 16) || 'Player';
     if (clean === this.profile.nickname) return;
     this.profile.nickname = clean;
+    this.bumpAndScheduleSync();
+  }
+
+  setCosmetic(key, value) {
+    const next = sanitizeCosmetics({
+      ...(this.profile.cosmetics || DEFAULT_COSMETICS),
+      [key]: value
+    });
+    if (this.profile.cosmetics && this.profile.cosmetics[key] === next[key]) return next;
+    this.profile.cosmetics = next;
+    this.bumpAndScheduleSync(true);
+    return next;
+  }
+
+  recordBossKill(archetype) {
+    if (!archetype) return;
+    if (!this.profile.stats.bossKills || typeof this.profile.stats.bossKills !== 'object') {
+      this.profile.stats.bossKills = {};
+    }
+    this.profile.stats.bossKills[archetype] =
+      (Math.max(0, Math.floor(Number(this.profile.stats.bossKills[archetype]) || 0))) + 1;
     this.bumpAndScheduleSync();
   }
 

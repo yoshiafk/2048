@@ -269,6 +269,7 @@ export class OnlineBattleClient {
   handleRelayState(remote) {
     this.callbacks.onRivalUpdate?.({
       name: this.rivalName,
+      title: remote.title || null,
       score: remote.score || 0,
       maxTile: remote.maxTile || 2,
       moves: remote.moves || 0,

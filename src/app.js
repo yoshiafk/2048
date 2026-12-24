@@ -40,8 +40,24 @@ import {
 } from './icons.js';
 import {
   getBossActionLabel,
-  renderMonsterPortrait
+  renderMonsterPortrait,
+  renderMonsterSvg
 } from './monsters.js';
+import {
+  BOARD_SKINS,
+  BOSS_TROPHIES,
+  canClaimHallOfFame,
+  getAllMilestoneGifts,
+  getEffectiveBossKills,
+  getHeroTitleDef,
+  getNewlyUnlockedGifts,
+  HERO_TITLES,
+  isGiftUnlocked,
+  resolveChampionCrest,
+  resolveEquippedTitle,
+  SOUND_PACKS
+} from './rewards.js';
+import { shareOrDownloadTrophyCard } from './trophy-card.js';
 import {
   ASCENSION_TIERS,
   BASE_SHRINE_MAX,
@@ -151,6 +167,7 @@ const el = {
   battleHud: document.getElementById('battle-hud'),
   rivalMiniboard: document.getElementById('rival-miniboard'),
   rivalName: document.getElementById('rival-name'),
+  rivalTitleTag: document.getElementById('rival-title-tag'),
   battleTransport: document.getElementById('battle-transport'),
   rivalScore: document.getElementById('rival-score'),
   battleLead: document.getElementById('battle-lead'),
@@ -191,6 +208,7 @@ const el = {
   overlayKicker: document.getElementById('overlay-kicker'),
   overlayTitle: document.getElementById('overlay-title'),
   overlaySubtitle: document.getElementById('overlay-subtitle'),
+  overlayGiftBanner: document.getElementById('overlay-gift-banner'),
   overlayStats: document.getElementById('overlay-stats'),
   relicDraftList: document.getElementById('relic-draft-list'),
   overlayActions: document.getElementById('overlay-actions'),
@@ -212,9 +230,24 @@ const el = {
   offlineIndicator: document.getElementById('offline-indicator'),
   toast: document.getElementById('toast'),
 
-  // Profile & Cloud Save Modal
+  // Hero Vault, Gifts & Hall of Fame Modal
   profileModal: document.getElementById('profile-modal'),
   btnCloseProfile: document.getElementById('btn-close-profile'),
+  vaultTabHero: document.getElementById('vault-tab-hero'),
+  vaultTabGifts: document.getElementById('vault-tab-gifts'),
+  vaultTabHall: document.getElementById('vault-tab-hall'),
+  vaultGiftsCount: document.getElementById('vault-gifts-count'),
+  vaultPanelHero: document.getElementById('vault-panel-hero'),
+  vaultPanelGifts: document.getElementById('vault-panel-gifts'),
+  vaultPanelHall: document.getElementById('vault-panel-hall'),
+  vaultSkinsList: document.getElementById('vault-skins-list'),
+  vaultSoundsList: document.getElementById('vault-sounds-list'),
+  vaultTitlesList: document.getElementById('vault-titles-list'),
+  vaultTrophiesList: document.getElementById('vault-trophies-list'),
+  hallCtaTitle: document.getElementById('hall-cta-title'),
+  hallCtaDesc: document.getElementById('hall-cta-desc'),
+  btnHallClaim: document.getElementById('btn-hall-claim'),
+  hallList: document.getElementById('hall-list'),
   modalRankTitle: document.getElementById('modal-rank-title'),
   modalShardsCount: document.getElementById('modal-shards-count'),
   modalXpFill: document.getElementById('modal-xp-fill'),
@@ -258,6 +291,9 @@ let waitingSw = null;
 // Quest Roguelike Runtime State
 let questPhase = 'camp'; // 'camp' | 'playing'
 let questCampTab = 'play'; // 'play' | 'shrine'
+let vaultTab = 'hero'; // 'hero' | 'gifts' | 'hall'
+let hallChampions = null;
+let hallLoading = false;
 let questRun = null;
 let selectedAscension = 0;
 let selectedOfferings = new Set();
@@ -770,13 +806,35 @@ function getBossSemanticKey(floor) {
   return 'ascended';
 }
 
+function applyEquippedCosmetics(profile = profileStore.profile) {
+  const skin = profile?.cosmetics?.skin || 'default';
+  const soundPack = profile?.cosmetics?.soundPack || 'classic';
+  const skinDef = BOARD_SKINS.find((s) => s.id === skin);
+  const effectiveSkin = skinDef && isGiftUnlocked(skinDef, profile?.stats) ? skin : 'default';
+
+  if (effectiveSkin === 'default') {
+    document.documentElement.removeAttribute('data-skin');
+  } else {
+    document.documentElement.setAttribute('data-skin', effectiveSkin);
+  }
+  try {
+    localStorage.setItem('y2048_skin_v1', effectiveSkin);
+  } catch {}
+
+  const soundDef = SOUND_PACKS.find((s) => s.id === soundPack);
+  const effectivePack = soundDef && isGiftUnlocked(soundDef, profile?.stats) ? soundPack : 'classic';
+  sound.setSoundPack(effectivePack);
+}
+
 function renderProfileUI() {
   const p = profileStore.profile;
   const status = profileStore.cloudStatus;
   const xpInfo = getXpProgress(p.xp);
-  const rankTitle = profileStore.getRank();
+  const rankTitle = resolveEquippedTitle(p);
   const pct = Math.round(xpInfo.ratio * 100);
   const shardSvg = renderIcon('shard', { size: 13 });
+
+  applyEquippedCosmetics(p);
 
   // Topbar Hero Pill + Cloud Sync Dot
   if (el.profileLevelLabel) {
@@ -1015,6 +1073,314 @@ function renderProfileUI() {
   if (el.battleNickname && document.activeElement !== el.battleNickname) {
     el.battleNickname.value = p.nickname || '';
   }
+
+  renderVaultUI(p);
+}
+
+function equipMilestoneGift(gift) {
+  if (!gift) return;
+  sound.unlock();
+  if (gift.kind === 'skin') {
+    profileStore.setCosmetic('skin', gift.id);
+    sound.playRelicPick(0);
+    showToast(`Theme equipped: ${gift.name}`);
+  } else if (gift.kind === 'sound') {
+    profileStore.setCosmetic('soundPack', gift.id);
+    sound.playPackPreview(gift.id);
+    showToast(`Sound Pack equipped: ${gift.name}`);
+  } else if (gift.kind === 'title') {
+    profileStore.setCosmetic('titleId', gift.id);
+    sound.playRelicPick(0);
+    showToast(`Title equipped: ${gift.name}`);
+  }
+  triggerHaptic(10);
+}
+
+async function exportBossTrophyCard(payload) {
+  try {
+    const mode = await shareOrDownloadTrophyCard(payload);
+    if (mode === 'shared') {
+      showToast('Trophy Card shared!');
+    } else if (mode === 'downloaded') {
+      showToast('Trophy Card PNG saved!');
+    }
+  } catch {
+    showToast('Could not generate Trophy Card PNG');
+  }
+}
+
+function renderVaultUI(p = profileStore.profile) {
+  const isHero = vaultTab === 'hero';
+  const isGifts = vaultTab === 'gifts';
+  const isHall = vaultTab === 'hall';
+
+  if (el.vaultTabHero) {
+    el.vaultTabHero.classList.toggle('is-active', isHero);
+    el.vaultTabHero.setAttribute('aria-selected', String(isHero));
+  }
+  if (el.vaultTabGifts) {
+    el.vaultTabGifts.classList.toggle('is-active', isGifts);
+    el.vaultTabGifts.setAttribute('aria-selected', String(isGifts));
+  }
+  if (el.vaultTabHall) {
+    el.vaultTabHall.classList.toggle('is-active', isHall);
+    el.vaultTabHall.setAttribute('aria-selected', String(isHall));
+  }
+  if (el.vaultPanelHero) el.vaultPanelHero.classList.toggle('is-hidden', !isHero);
+  if (el.vaultPanelGifts) el.vaultPanelGifts.classList.toggle('is-hidden', !isGifts);
+  if (el.vaultPanelHall) el.vaultPanelHall.classList.toggle('is-hidden', !isHall);
+
+  const unlockedCount = getAllMilestoneGifts().filter(
+    (g) => (g.floorReq > 0 || g.ascReq > 0) && isGiftUnlocked(g, p.stats)
+  ).length;
+  if (el.vaultGiftsCount) {
+    el.vaultGiftsCount.textContent = String(unlockedCount);
+  }
+
+  // Board Skins
+  if (el.vaultSkinsList) {
+    el.vaultSkinsList.innerHTML = '';
+    const activeSkin = p.cosmetics?.skin || 'default';
+    for (const skin of BOARD_SKINS) {
+      const unlocked = isGiftUnlocked(skin, p.stats);
+      const equipped = unlocked && activeSkin === skin.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `gift-card${equipped ? ' is-equipped' : ''}${unlocked ? '' : ' is-locked'}`;
+      btn.disabled = !unlocked;
+      const swatchHtml = (skin.swatches || [])
+        .map((hex) => `<span class="gift-swatch" style="background:${hex}"></span>`)
+        .join('');
+      btn.innerHTML = `
+        <span class="gift-card-top">
+          <span class="gift-card-name">${skin.name}</span>
+          <span class="gift-card-state">${equipped ? 'Active' : unlocked ? 'Equip' : skin.unlockLabel}</span>
+        </span>
+        <span class="gift-card-desc">${skin.desc}</span>
+        <span class="gift-swatches" aria-hidden="true">${swatchHtml}</span>
+      `;
+      if (unlocked) {
+        btn.addEventListener('click', () => equipMilestoneGift(skin));
+      }
+      el.vaultSkinsList.appendChild(btn);
+    }
+  }
+
+  // 8-Bit Sound Packs
+  if (el.vaultSoundsList) {
+    el.vaultSoundsList.innerHTML = '';
+    const activePack = p.cosmetics?.soundPack || 'classic';
+    for (const pack of SOUND_PACKS) {
+      const unlocked = isGiftUnlocked(pack, p.stats);
+      const equipped = unlocked && activePack === pack.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `gift-card${equipped ? ' is-equipped' : ''}${unlocked ? '' : ' is-locked'}`;
+      btn.disabled = !unlocked;
+      btn.innerHTML = `
+        <span class="gift-card-top">
+          <span class="gift-card-name">${pack.name}</span>
+          <span class="gift-card-state">${equipped ? 'Active' : unlocked ? 'Play' : pack.unlockLabel}</span>
+        </span>
+        <span class="gift-card-desc">${pack.desc}</span>
+      `;
+      if (unlocked) {
+        btn.addEventListener('click', () => equipMilestoneGift(pack));
+      }
+      el.vaultSoundsList.appendChild(btn);
+    }
+  }
+
+  // Hero Titles
+  if (el.vaultTitlesList) {
+    el.vaultTitlesList.innerHTML = '';
+    const activeTitle = p.cosmetics?.titleId || 'auto';
+    for (const t of HERO_TITLES) {
+      const unlocked = isGiftUnlocked(t, p.stats);
+      const equipped = unlocked && activeTitle === t.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `title-pill-btn${equipped ? ' is-equipped' : ''}${unlocked ? '' : ' is-locked'}`;
+      btn.disabled = !unlocked;
+      btn.title = t.desc;
+      btn.innerHTML = unlocked
+        ? `<span>${t.name}</span>`
+        : `<span>${t.name}</span><span class="title-pill-req">${t.unlockLabel}</span>`;
+      if (unlocked) {
+        btn.addEventListener('click', () => equipMilestoneGift(t));
+      }
+      el.vaultTitlesList.appendChild(btn);
+    }
+  }
+
+  // Boss Trophy Wall
+  if (el.vaultTrophiesList) {
+    el.vaultTrophiesList.innerHTML = '';
+    const kills = getEffectiveBossKills(p.stats);
+    const heroTitle = resolveEquippedTitle(p);
+    for (const trophy of BOSS_TROPHIES) {
+      const count = kills[trophy.archetype] || 0;
+      const unlocked = count > 0;
+      const card = document.createElement('div');
+      card.className = `trophy-card${unlocked ? '' : ' is-locked'}`;
+      card.innerHTML = `
+        <div class="trophy-top">
+          <div class="trophy-portrait" aria-hidden="true">${renderMonsterSvg(trophy.archetype, { enraged: trophy.floor >= 5 })}</div>
+          <div class="trophy-meta">
+            <span class="trophy-name">F${trophy.floor} ${trophy.name}</span>
+            <span class="trophy-kills">${unlocked ? `Slain x${count}` : 'Undefeated'}</span>
+          </div>
+        </div>
+        <p class="trophy-lore">${unlocked ? trophy.lore : trophy.giftHint}</p>
+      `;
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'trophy-save-btn';
+      saveBtn.disabled = !unlocked;
+      saveBtn.textContent = unlocked ? 'Save Trophy Card' : `Clear Floor ${trophy.floor}`;
+      if (unlocked) {
+        saveBtn.addEventListener('click', () => {
+          sound.unlock();
+          exportBossTrophyCard({
+            bossName: trophy.name,
+            archetype: trophy.archetype,
+            floor: trophy.floor,
+            ascensionTier: p.stats.bestAscension || 0,
+            heroName: p.nickname || 'Player',
+            heroTitle,
+            maxTile: Math.max(p.stats.maxTile || 0, 256),
+            stat2Label: 'SLAIN',
+            stat2Value: `x${count}`,
+            stat3Label: 'BEST FLOOR',
+            stat3Value: `F${p.stats.bestFloor || trophy.floor}`
+          });
+        });
+      }
+      card.appendChild(saveBtn);
+      el.vaultTrophiesList.appendChild(card);
+    }
+  }
+
+  // Hall of Fame CTA button state
+  if (el.btnHallClaim && el.hallCtaDesc) {
+    const eligible = canClaimHallOfFame(p.stats);
+    el.btnHallClaim.disabled = !eligible;
+    if (eligible) {
+      const ascTag = (p.stats.bestAscension || 0) > 0 ? ` | T${p.stats.bestAscension}` : '';
+      el.hallCtaDesc.textContent = `Eligible as ${p.nickname || 'Player'} (${resolveEquippedTitle(p)}, Best F${p.stats.bestFloor}${ascTag}).`;
+      el.btnHallClaim.textContent = 'Etch My Name on Wall';
+    } else {
+      el.hallCtaDesc.textContent = 'Clear Floor 5 (2048 Dragon) in Quest mode to etch your name, Boss Crest, and Title onto the global wall.';
+      el.btnHallClaim.textContent = 'Locked (Clear Floor 5)';
+    }
+  }
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderHallOfFame() {
+  if (!el.hallList) return;
+  if (hallLoading) {
+    el.hallList.innerHTML = '<p class="hall-empty">Loading Champions…</p>';
+    return;
+  }
+  if (!Array.isArray(hallChampions)) {
+    el.hallList.innerHTML = '<p class="hall-empty">Hall of Fame is offline right now.</p>';
+    return;
+  }
+  if (hallChampions.length === 0) {
+    el.hallList.innerHTML = '<p class="hall-empty">No Champions etched yet. Clear Floor 5 to claim #1.</p>';
+    return;
+  }
+
+  const myId = profileStore.profile.playerId;
+  el.hallList.innerHTML = '';
+  hallChampions.forEach((entry, idx) => {
+    const row = document.createElement('div');
+    row.className = `hall-row${entry.playerId === myId ? ' is-me' : ''}`;
+    const titleDef = getHeroTitleDef(entry.titleId);
+    const titleLabel = titleDef && titleDef.id !== 'auto' ? titleDef.name : `Lv.${entry.heroLevel}`;
+    const floorTag = entry.bestAscension > 0 ? `F${entry.bestFloor} T${entry.bestAscension}` : `F${entry.bestFloor}`;
+    row.innerHTML = `
+      <span class="hall-rank">#${idx + 1}</span>
+      <span class="hall-crest" aria-hidden="true">${renderMonsterSvg(entry.crestArchetype || 'dragon', { enraged: entry.bestAscension > 0 })}</span>
+      <span class="hall-info">
+        <span class="hall-name">${escapeHtml(entry.nickname)}</span>
+        <span class="hall-title">${escapeHtml(titleLabel)} &middot; Lv.${entry.heroLevel}</span>
+      </span>
+      <span class="hall-score">
+        <span class="hall-floor">${floorTag}</span>
+        <span class="hall-tile">${entry.maxTile} tile</span>
+      </span>
+    `;
+    el.hallList.appendChild(row);
+  });
+}
+
+async function loadHallOfFame() {
+  if (hallLoading) return;
+  hallLoading = true;
+  renderHallOfFame();
+  try {
+    const res = await fetch('/api/champions?limit=25');
+    if (!res.ok) throw new Error('Hall unavailable');
+    const data = await res.json();
+    hallChampions = Array.isArray(data?.champions) ? data.champions : [];
+  } catch {
+    hallChampions = null;
+  } finally {
+    hallLoading = false;
+    renderHallOfFame();
+  }
+}
+
+async function claimHallOfFame() {
+  const p = profileStore.profile;
+  if (!canClaimHallOfFame(p.stats)) {
+    showToast('Clear Floor 5 in Quest mode first.');
+    return;
+  }
+  if (el.btnHallClaim) {
+    el.btnHallClaim.disabled = true;
+    el.btnHallClaim.textContent = 'Etching…';
+  }
+  try {
+    await profileStore.syncToCloud();
+    const res = await fetch('/api/champions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'claim',
+        playerId: p.playerId,
+        nickname: p.nickname || 'Player',
+        titleId: p.cosmetics?.titleId || 'dragonslayer',
+        crestArchetype: resolveChampionCrest(p),
+        bestFloor: p.stats.bestFloor || 5,
+        bestAscension: p.stats.bestAscension || 0,
+        maxTile: Math.max(p.stats.maxTile || 0, 256),
+        heroLevel: p.level || 1
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Could not update Hall of Fame');
+    }
+    hallChampions = Array.isArray(data?.champions) ? data.champions : [];
+    sound.playGiftUnlock(0);
+    triggerHaptic([14, 18, 14]);
+    renderHallOfFame();
+    showToast('Etched onto the Wall of Champions!');
+  } catch (err) {
+    showToast(err?.message || 'Could not reach Hall of Fame');
+  } finally {
+    renderVaultUI();
+  }
 }
 
 let lastRenderedBossKey = '';
@@ -1244,6 +1610,11 @@ function updateStageVisibility() {
 function updateBattleHud() {
   if (activeMode !== 'battle') return;
   el.rivalName.textContent = battle.rival.name || 'Rival';
+  if (el.rivalTitleTag) {
+    const rivalTitle = battle.rival.title || '';
+    el.rivalTitleTag.textContent = rivalTitle;
+    el.rivalTitleTag.classList.toggle('is-hidden', !rivalTitle);
+  }
   el.rivalScore.textContent = (battle.rival.score || 0).toLocaleString();
 
   const myScore = gameState?.score || 0;
@@ -1466,6 +1837,10 @@ function showOverlay(kind, meta = {}) {
   el.overlayStats.classList.add('is-hidden');
   el.relicDraftList.classList.add('is-hidden');
   el.relicDraftList.innerHTML = '';
+  if (el.overlayGiftBanner) {
+    el.overlayGiftBanner.classList.add('is-hidden');
+    el.overlayGiftBanner.innerHTML = '';
+  }
   el.overlayActions.classList.remove('is-hidden');
   el.btnOverlayTertiary.classList.add('is-hidden');
 
@@ -1481,6 +1856,68 @@ function showOverlay(kind, meta = {}) {
         ? `+${meta.shardsReward || 0} Shards | +${meta.xpReward || 0} XP`
         : 'Pick a passive power for the next Floor Boss.';
     el.overlaySubtitle.textContent = rewardLine;
+
+    // Milestone Gift Unlocked + Collectible Trophy Card Banner
+    if (el.overlayGiftBanner && questRun.boss) {
+      const gifts = Array.isArray(meta.newGifts) ? meta.newGifts : [];
+      const primaryGift = gifts[0] || null;
+      const boss = questRun.boss;
+      const trophyPayload = {
+        bossName: boss.name,
+        archetype: boss.archetype || getBossSemanticKey(questRun.floor),
+        floor: questRun.floor,
+        ascensionTier: questRun.ascensionTier || 0,
+        heroName: profileStore.profile.nickname || 'Player',
+        heroTitle: resolveEquippedTitle(profileStore.profile),
+        maxTile: getMaxTile(questRun.boardState.tiles),
+        stat2Label: 'MOVES',
+        stat2Value: String(questRun.boardState.moves || 0),
+        stat3Label: 'DAMAGE',
+        stat3Value: (questRun.totalDamage || boss.maxHp || 0).toLocaleString()
+      };
+
+      el.overlayGiftBanner.classList.remove('is-hidden');
+      const kickerLabel = primaryGift
+        ? gifts.length > 1
+          ? `GIFT UNLOCKED (+${gifts.length - 1} MORE IN VAULT)`
+          : 'GIFT UNLOCKED'
+        : 'BOSS TROPHY STAMPED';
+      const titleText = primaryGift
+        ? `${primaryGift.name} (${primaryGift.kind === 'skin' ? 'Theme' : primaryGift.kind === 'sound' ? 'Sound' : 'Title'})`
+        : `${boss.name} added to Trophy Wall`;
+
+      el.overlayGiftBanner.innerHTML = `
+        <div class="overlay-gift-info">
+          <span class="overlay-gift-kicker">${kickerLabel}</span>
+          <span class="overlay-gift-name">${titleText}</span>
+        </div>
+        <div class="overlay-gift-actions"></div>
+      `;
+      const actionsWrap = el.overlayGiftBanner.querySelector('.overlay-gift-actions');
+      if (primaryGift && actionsWrap) {
+        const equipBtn = document.createElement('button');
+        equipBtn.type = 'button';
+        equipBtn.className = 'overlay-gift-btn';
+        equipBtn.textContent = 'Equip';
+        equipBtn.addEventListener('click', () => {
+          equipMilestoneGift(primaryGift);
+          equipBtn.textContent = 'Equipped';
+          equipBtn.disabled = true;
+        });
+        actionsWrap.appendChild(equipBtn);
+      }
+      if (actionsWrap) {
+        const cardBtn = document.createElement('button');
+        cardBtn.type = 'button';
+        cardBtn.className = 'overlay-gift-btn is-secondary';
+        cardBtn.textContent = 'Save Card';
+        cardBtn.addEventListener('click', () => {
+          sound.unlock();
+          exportBossTrophyCard(trophyPayload);
+        });
+        actionsWrap.appendChild(cardBtn);
+      }
+    }
 
     const draft = questRun.pendingDraft || [];
     if (draft.length > 0) {
@@ -1843,6 +2280,7 @@ function broadcastBattleState() {
       score: gameState.score,
       maxTile: getMaxTile(gameState.tiles),
       moves: gameState.moves,
+      title: resolveEquippedTitle(profileStore.profile),
       board: exportCompactBoard(gameState.tiles)
     });
   }
@@ -1973,7 +2411,7 @@ function finishBattleMatch(outcome, reason) {
   showOverlay('battle_result', { outcome, reason });
 }
 
-function beginBattleMatch({ kind, seed, rivalName, roomCode = null, transportLabel = 'AI' }) {
+function beginBattleMatch({ kind, seed, rivalName, rivalTitle = '', roomCode = null, transportLabel = 'AI' }) {
   if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
   }
@@ -1992,6 +2430,7 @@ function beginBattleMatch({ kind, seed, rivalName, roomCode = null, transportLab
   battle.stats = { attacksSent: 0, attacksBlocked: 0 };
   battle.rival = {
     name: rivalName || 'Rival',
+    title: rivalTitle || '',
     score: 0,
     maxTile: 2,
     board: new Array(16).fill(0)
@@ -2055,12 +2494,18 @@ function startAiBattle() {
   sound.unlock();
   teardownBattle({ returnToLobby: false });
   const seed = ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
+  const aiTitleMap = {
+    rookie: 'Slimebreaker',
+    pro: 'Stonebreaker',
+    master: 'Dragonslayer'
+  };
+  const aiTitle = aiTitleMap[battleDifficulty] || 'Stonebreaker';
   const bot = new BattleBot({
     difficulty: battleDifficulty,
     seed,
     callbacks: {
       onRivalUpdate: (data) => {
-        battle.rival = data;
+        battle.rival = { ...data, title: aiTitle };
         updateBattleHud();
       },
       onIncomingAttack: (atk) => queueIncomingAttack(atk),
@@ -2079,6 +2524,7 @@ function startAiBattle() {
     kind: 'ai',
     seed,
     rivalName: bot.profile.name,
+    rivalTitle: aiTitle,
     transportLabel: 'AI'
   });
 }
@@ -2556,12 +3002,24 @@ function handleSlide(direction) {
       spawnBossDamageFloat(0, { isCrit: true, customLabel: 'DEFEATED!' });
       sound.playBossDefeat(0.1);
       triggerHaptic([16, 20, 24]);
+
+      const prevStats = {
+        bestFloor: profileStore.profile.stats.bestFloor || 0,
+        bestAscension: profileStore.profile.stats.bestAscension || 0
+      };
       profileStore.grantShards(qEvents.shardsReward);
       awardHeroXp(qEvents.xpReward);
       profileStore.recordStat('bestFloor', questRun.floor);
+      profileStore.recordStat('maxTile', getMaxTile(questRun.boardState.tiles));
+      profileStore.recordBossKill(questRun.boss?.archetype || getBossSemanticKey(questRun.floor));
       if (qEvents.crownVictory && (questRun.ascensionTier || 0) > 0) {
         profileStore.recordStat('bestAscension', questRun.ascensionTier);
       }
+      const newGifts = getNewlyUnlockedGifts(prevStats, profileStore.profile.stats);
+      if (newGifts.length > 0) {
+        sound.playGiftUnlock(0.32);
+      }
+
       profileStore.setActiveQuestRun(questRun, { immediate: true });
       updateHUD();
 
@@ -2569,7 +3027,8 @@ function handleSlide(direction) {
         showOverlay('quest_relic_draft', {
           crownVictory: qEvents.crownVictory,
           shardsReward: qEvents.shardsReward,
-          xpReward: qEvents.xpReward
+          xpReward: qEvents.xpReward,
+          newGifts
         });
       }, 360);
       return;
@@ -3063,9 +3522,17 @@ function initInputs() {
   el.btnQuestNewRun.addEventListener('click', () => startOrResumeQuestRun({ forceNew: true }));
   el.btnQuestCamp.addEventListener('click', () => returnToQuestCamp());
 
-  // Hero Profile & Cloud Save Modal
+  // Hero Vault, Gifts & Global Hall of Fame Modal
+  const switchVaultTab = (nextTab) => {
+    vaultTab = nextTab;
+    renderVaultUI();
+    if (nextTab === 'hall') {
+      loadHallOfFame();
+    }
+  };
   const openProfileModal = () => {
     renderProfileUI();
+    if (vaultTab === 'hall') loadHallOfFame();
     el.profileModal.classList.remove('is-hidden');
   };
   const closeProfileModal = () => el.profileModal.classList.add('is-hidden');
@@ -3075,6 +3542,10 @@ function initInputs() {
   el.profileModal.addEventListener('click', (e) => {
     if (e.target === el.profileModal) closeProfileModal();
   });
+  if (el.vaultTabHero) el.vaultTabHero.addEventListener('click', () => switchVaultTab('hero'));
+  if (el.vaultTabGifts) el.vaultTabGifts.addEventListener('click', () => switchVaultTab('gifts'));
+  if (el.vaultTabHall) el.vaultTabHall.addEventListener('click', () => switchVaultTab('hall'));
+  if (el.btnHallClaim) el.btnHallClaim.addEventListener('click', () => claimHallOfFame());
 
   el.profileNicknameInput.addEventListener('input', () => {
     const nick = el.profileNicknameInput.value.trim().slice(0, 16);

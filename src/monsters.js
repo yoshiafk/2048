@@ -125,6 +125,17 @@ function ascendedSvg(enraged, armored) {
   `, { enraged, armored });
 }
 
+export function renderMonsterSvg(archetype, { enraged = false, armored = false } = {}) {
+  switch (archetype) {
+    case 'slime': return slimeSvg(enraged);
+    case 'frost': return frostSvg(enraged);
+    case 'golem': return golemSvg(enraged, armored);
+    case 'sentinel': return sentinelSvg(enraged, armored);
+    case 'dragon': return dragonSvg(enraged, armored);
+    default: return ascendedSvg(enraged, armored);
+  }
+}
+
 export function renderMonsterPortrait(boss) {
   if (!boss) return slimeSvg(false);
   const enraged = (boss.phase || 1) >= 2;
@@ -136,15 +147,7 @@ export function renderMonsterPortrait(boss) {
     boss.floor === 4 ? 'sentinel' :
     boss.floor === 5 ? 'dragon' : 'ascended'
   );
-
-  switch (arch) {
-    case 'slime': return slimeSvg(enraged);
-    case 'frost': return frostSvg(enraged);
-    case 'golem': return golemSvg(enraged, armored);
-    case 'sentinel': return sentinelSvg(enraged, armored);
-    case 'dragon': return dragonSvg(enraged, armored);
-    default: return ascendedSvg(enraged, armored);
-  }
+  return renderMonsterSvg(arch, { enraged, armored });
 }
 
 export function getBossActionLabel(boss, telegraph = null) {
