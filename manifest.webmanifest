@@ -1,7 +1,7 @@
 {
   "name": "2048 — Tactile Puzzle",
   "short_name": "2048",
-  "description": "A tactile 2048 puzzle game with Swap, Hammer, and Undo power-ups plus a deterministic Daily Challenge.",
+  "description": "Play 2048 offline or online: Classic, Daily Challenge, Quest Roguelike RPG with Bosses & Relics, and 1v1 Battle Arena.",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",
@@ -32,6 +32,19 @@
   ],
   "shortcuts": [
     {
+      "name": "Quest Roguelike",
+      "short_name": "Quest",
+      "description": "Fight Floor Bosses, draft Relics, and upgrade your Shrine",
+      "url": "/?mode=quest",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Daily Challenge",
       "short_name": "Daily",
       "description": "Play today's seeded 2048 Daily Challenge",
@@ -45,10 +58,10 @@
       ]
     },
     {
-      "name": "Classic Mode",
-      "short_name": "Classic",
-      "description": "Play Classic 2048 with power-ups",
-      "url": "/?mode=classic",
+      "name": "Battle 1v1",
+      "short_name": "Battle",
+      "description": "Fight an AI Rival or friend live 1v1",
+      "url": "/?mode=battle",
       "icons": [
         {
           "src": "/icons/icon-192.png",

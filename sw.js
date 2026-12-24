@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yoshiafk-2048-v5';
+const CACHE_NAME = 'yoshiafk-2048-v6';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -7,6 +7,8 @@ const PRECACHE_ASSETS = [
   '/styles/main.css',
   '/src/prng.js',
   '/src/engine.js',
+  '/src/quest.js',
+  '/src/profile.js',
   '/src/sound.js',
   '/src/particles.js',
   '/src/battle.js',

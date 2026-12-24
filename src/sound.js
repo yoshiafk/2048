@@ -1,16 +1,15 @@
 /**
- * Indestructible Retro 8-Bit Chiptune Engine via Pre-Rendered PCM AudioBuffers.
+ * Rock-Solid Retro 8-Bit Chiptune Engine for iOS Safari, Android Chrome & Desktop.
  *
- * Why PCM AudioBuffers instead of live OscillatorNodes + AudioParam ramps?
- * - Eliminates iOS Safari WebKit AudioParam race conditions & voice-limit dropouts.
- * - Sets navigator.audioSession.type = 'playback' (iOS 17+) so game audio works
- *   even when the phone's side mute/silent switch is engaged.
- * - Self-heals automatically if iOS/Android suspends or interrupts the AudioContext.
- * - Uses authentic NES 25%/50% duty pulse waves, 4-bit quantized triangle bass,
- *   and 15-bit LFSR noise at a crisp 22.05 kHz retro sample rate.
+ * Key iOS Safari / WebKit fixes:
+ * 1. Singleton AudioContext — NEVER closed/recreated mid-game (recreating inside
+ *    pointermove leaves iOS Safari permanently suspended).
+ * 2. Native hardware sampleRate (44.1/48 kHz) buffers with retro stepped synthesis —
+ *    avoids CoreAudio short-buffer resampling drops while keeping crunchy 8-bit sound.
+ * 3. One-time silent WAV <audio> + single cached silent AudioBuffer unlock on first
+ *    touch/click/key, plus iOS 17+ navigator.audioSession.type = 'playback'.
+ * 4. Argumentless src.start() for immediate sounds (0 delay) to eliminate clock drift.
  */
-
-const SAMPLE_RATE = 22050;
 
 const CHIP_SCALE_HZ = [
   261.63, // C4  (4)
@@ -26,7 +25,11 @@ const CHIP_SCALE_HZ = [
   1046.50 // C6  (4096+)
 ];
 
-function mixTone(data, {
+// Minimal valid 1-sample silent PCM WAV data URI to unlock iOS Safari media channel
+const SILENT_WAV_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function mixTone(data, sampleRate, {
   start = 0,
   duration = 0.08,
   freq = 440,
@@ -34,45 +37,48 @@ function mixTone(data, {
   type = 'pulse25',
   volume = 0.35
 }) {
-  const startIdx = Math.max(0, Math.floor(start * SAMPLE_RATE));
-  const count = Math.max(1, Math.floor(duration * SAMPLE_RATE));
+  const startIdx = Math.max(0, Math.floor(start * sampleRate));
+  const count = Math.max(1, Math.floor(duration * sampleRate));
   const endIdx = Math.min(data.length, startIdx + count);
-  const attackSamples = Math.max(1, Math.floor(0.003 * SAMPLE_RATE));
+  const attackSamples = Math.max(1, Math.floor(0.003 * sampleRate));
+  // Subtle 22kHz sample-and-hold quantization preserves crunchy 8-bit character at 48kHz
+  const crushStep = Math.max(1, Math.round(sampleRate / 22050));
 
   let phase = 0;
   let lfsr = 0x7fff;
   let noiseVal = 0;
+  let heldSample = 0;
 
   for (let i = startIdx; i < endIdx; i++) {
     const local = i - startIdx;
     const progress = local / count;
-    const curFreq = slideTo !== null
-      ? freq * Math.pow(Math.max(30, slideTo) / Math.max(30, freq), progress)
-      : freq;
+    const curFreq =
+      slideTo !== null
+        ? freq * Math.pow(Math.max(30, slideTo) / Math.max(30, freq), progress)
+        : freq;
 
-    phase += curFreq / SAMPLE_RATE;
+    phase += curFreq / sampleRate;
     const p = phase - Math.floor(phase);
 
-    let sample = 0;
-    if (type === 'pulse25') {
-      sample = p < 0.25 ? 1 : -1;
-    } else if (type === 'square') {
-      sample = p < 0.5 ? 1 : -1;
-    } else if (type === 'triangle') {
-      // 4-bit quantized NES triangle bass
-      const tri = p < 0.5 ? 4 * p - 1 : 3 - 4 * p;
-      sample = Math.round(tri * 7) / 7;
-    } else if (type === 'noise') {
-      const hold = Math.max(2, Math.floor(SAMPLE_RATE / Math.max(400, curFreq)));
-      if (local % hold === 0) {
-        const bit = ((lfsr >> 0) ^ (lfsr >> 1)) & 1;
-        lfsr = (lfsr >> 1) | (bit << 14);
-        noiseVal = lfsr & 1 ? 1 : -1;
+    if (local % crushStep === 0) {
+      if (type === 'pulse25') {
+        heldSample = p < 0.25 ? 1 : -1;
+      } else if (type === 'square') {
+        heldSample = p < 0.5 ? 1 : -1;
+      } else if (type === 'triangle') {
+        const tri = p < 0.5 ? 4 * p - 1 : 3 - 4 * p;
+        heldSample = Math.round(tri * 7) / 7;
+      } else if (type === 'noise') {
+        const hold = Math.max(2, Math.floor(sampleRate / Math.max(400, curFreq)));
+        if (local % hold < crushStep) {
+          const bit = ((lfsr >> 0) ^ (lfsr >> 1)) & 1;
+          lfsr = (lfsr >> 1) | (bit << 14);
+          noiseVal = lfsr & 1 ? 1 : -1;
+        }
+        heldSample = noiseVal;
       }
-      sample = noiseVal;
     }
 
-    // Fast click-free 8-bit envelope
     let env = 1;
     if (local < attackSamples) {
       env = local / attackSamples;
@@ -80,15 +86,16 @@ function mixTone(data, {
       env = Math.max(0, 1 - (progress - 0.62) / 0.38);
     }
 
-    data[i] = Math.max(-0.98, Math.min(0.98, data[i] + sample * volume * env));
+    data[i] = Math.max(-0.98, Math.min(0.98, data[i] + heldSample * volume * env));
   }
 }
 
 function buildPcmBuffer(ctx, durationSec, painter) {
-  const length = Math.max(1, Math.ceil(durationSec * SAMPLE_RATE));
-  const buffer = ctx.createBuffer(1, length, SAMPLE_RATE);
+  const sr = ctx.sampleRate || 44100;
+  const length = Math.max(64, Math.ceil(durationSec * sr));
+  const buffer = ctx.createBuffer(1, length, sr);
   const data = buffer.getChannelData(0);
-  painter(data);
+  painter(data, sr);
   return buffer;
 }
 
@@ -97,9 +104,10 @@ class ChiptuneSoundEngine {
     this.ctx = null;
     this.masterGain = null;
     this.buffers = null;
+    this.silentBuffer = null;
+    this.htmlAudioUnlocked = false;
+    this.primed = false;
     this.enabled = true;
-    this.lastClock = -1;
-    this.lastClockWall = 0;
     this.pendingQueue = [];
   }
 
@@ -117,211 +125,231 @@ class ChiptuneSoundEngine {
           navigator.audioSession.type = 'playback';
         }
       }
-    } catch {
-      // Unsupported browser or restricted context
-    }
+    } catch {}
   }
 
   buildAllBuffers(ctx) {
     const map = new Map();
 
-    map.set('slide', buildPcmBuffer(ctx, 0.06, (d) => {
-      mixTone(d, { start: 0, duration: 0.048, freq: 235, slideTo: 350, type: 'pulse25', volume: 0.24 });
+    map.set('slide', buildPcmBuffer(ctx, 0.06, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.048, freq: 235, slideTo: 350, type: 'pulse25', volume: 0.25 });
     }));
 
-    map.set('bump', buildPcmBuffer(ctx, 0.07, (d) => {
-      mixTone(d, { start: 0, duration: 0.058, freq: 120, slideTo: 68, type: 'square', volume: 0.26 });
+    map.set('bump', buildPcmBuffer(ctx, 0.07, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.058, freq: 120, slideTo: 68, type: 'square', volume: 0.26 });
     }));
 
-    // Individual tile-tier merge coin chimes (4 -> 4096)
+    // Ascending pentatonic merge chimes (4 -> 4096)
     CHIP_SCALE_HZ.forEach((root, idx) => {
-      map.set(`merge_${idx}`, buildPcmBuffer(ctx, 0.26, (d) => {
-        mixTone(d, { start: 0, duration: 0.056, freq: root, type: 'pulse25', volume: 0.34 });
-        mixTone(d, { start: 0.048, duration: 0.1, freq: root * 1.25, type: 'pulse25', volume: 0.32 });
+      map.set(`merge_${idx}`, buildPcmBuffer(ctx, 0.26, (d, sr) => {
+        mixTone(d, sr, { start: 0, duration: 0.056, freq: root, type: 'pulse25', volume: 0.34 });
+        mixTone(d, sr, { start: 0.048, duration: 0.1, freq: root * 1.25, type: 'pulse25', volume: 0.32 });
         if (idx >= 4) {
-          mixTone(d, { start: 0.092, duration: 0.12, freq: root * 1.5, type: 'square', volume: 0.26 });
-          mixTone(d, { start: 0, duration: 0.14, freq: root * 0.5, type: 'triangle', volume: 0.4 });
+          mixTone(d, sr, { start: 0.092, duration: 0.12, freq: root * 1.5, type: 'square', volume: 0.26 });
+          mixTone(d, sr, { start: 0, duration: 0.14, freq: root * 0.5, type: 'triangle', volume: 0.4 });
         }
         if (idx >= 6) {
-          mixTone(d, { start: 0.135, duration: 0.11, freq: root * 2.0, type: 'pulse25', volume: 0.24 });
+          mixTone(d, sr, { start: 0.135, duration: 0.11, freq: root * 2.0, type: 'pulse25', volume: 0.24 });
         }
       }));
     });
 
-    // Multi-merge combo arpeggios (Double, Triple, Quadra+)
-    map.set('combo_2', buildPcmBuffer(ctx, 0.28, (d) => {
-      const notes = [523.25, 659.25, 783.99];
-      notes.forEach((f, i) => {
-        mixTone(d, { start: i * 0.045, duration: 0.095, freq: f, type: 'pulse25', volume: 0.32 });
+    map.set('combo_2', buildPcmBuffer(ctx, 0.28, (d, sr) => {
+      [523.25, 659.25, 783.99].forEach((f, i) => {
+        mixTone(d, sr, { start: i * 0.045, duration: 0.095, freq: f, type: 'pulse25', volume: 0.32 });
       });
-      mixTone(d, { start: 0, duration: 0.18, freq: 261.63, type: 'triangle', volume: 0.42 });
+      mixTone(d, sr, { start: 0, duration: 0.18, freq: 261.63, type: 'triangle', volume: 0.42 });
     }));
 
-    map.set('combo_3', buildPcmBuffer(ctx, 0.36, (d) => {
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((f, i) => {
-        mixTone(d, { start: i * 0.042, duration: 0.1, freq: f, type: 'pulse25', volume: 0.32 });
+    map.set('combo_3', buildPcmBuffer(ctx, 0.36, (d, sr) => {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        mixTone(d, sr, { start: i * 0.042, duration: 0.1, freq: f, type: 'pulse25', volume: 0.32 });
       });
-      mixTone(d, { start: 0, duration: 0.22, freq: 261.63, type: 'triangle', volume: 0.44 });
+      mixTone(d, sr, { start: 0, duration: 0.22, freq: 261.63, type: 'triangle', volume: 0.44 });
     }));
 
-    map.set('combo_4', buildPcmBuffer(ctx, 0.42, (d) => {
-      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-      notes.forEach((f, i) => {
-        mixTone(d, { start: i * 0.04, duration: 0.11, freq: f, type: 'pulse25', volume: 0.32 });
+    map.set('combo_4', buildPcmBuffer(ctx, 0.42, (d, sr) => {
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+        mixTone(d, sr, { start: i * 0.04, duration: 0.11, freq: f, type: 'pulse25', volume: 0.32 });
       });
-      mixTone(d, { start: 0, duration: 0.28, freq: 261.63, type: 'triangle', volume: 0.45 });
+      mixTone(d, sr, { start: 0, duration: 0.28, freq: 261.63, type: 'triangle', volume: 0.45 });
     }));
 
-    map.set('undo', buildPcmBuffer(ctx, 0.2, (d) => {
+    map.set('undo', buildPcmBuffer(ctx, 0.2, (d, sr) => {
       [587.33, 440.0, 329.63].forEach((f, i) => {
-        mixTone(d, { start: i * 0.045, duration: 0.055, freq: f, type: 'square', volume: 0.28 });
+        mixTone(d, sr, { start: i * 0.045, duration: 0.055, freq: f, type: 'square', volume: 0.28 });
       });
     }));
 
-    map.set('swap', buildPcmBuffer(ctx, 0.22, (d) => {
+    map.set('swap', buildPcmBuffer(ctx, 0.22, (d, sr) => {
       [329.63, 493.88, 659.25, 783.99].forEach((f, i) => {
-        mixTone(d, { start: i * 0.038, duration: 0.055, freq: f, type: 'pulse25', volume: 0.28 });
+        mixTone(d, sr, { start: i * 0.038, duration: 0.055, freq: f, type: 'pulse25', volume: 0.28 });
       });
     }));
 
-    map.set('hammer', buildPcmBuffer(ctx, 0.22, (d) => {
-      mixTone(d, { start: 0, duration: 0.15, freq: 1800, slideTo: 420, type: 'noise', volume: 0.36 });
-      mixTone(d, { start: 0, duration: 0.14, freq: 230, slideTo: 52, type: 'square', volume: 0.34 });
+    map.set('hammer', buildPcmBuffer(ctx, 0.22, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.15, freq: 1800, slideTo: 420, type: 'noise', volume: 0.36 });
+      mixTone(d, sr, { start: 0, duration: 0.14, freq: 230, slideTo: 52, type: 'square', volume: 0.34 });
     }));
 
-    map.set('milestone', buildPcmBuffer(ctx, 0.46, (d) => {
+    map.set('milestone', buildPcmBuffer(ctx, 0.46, (d, sr) => {
       [659.25, 783.99, 1318.5, 1046.5, 1174.66, 1567.98].forEach((f, i) => {
-        mixTone(d, { start: i * 0.06, duration: 0.075, freq: f, type: 'pulse25', volume: 0.3 });
+        mixTone(d, sr, { start: i * 0.06, duration: 0.075, freq: f, type: 'pulse25', volume: 0.3 });
       });
     }));
 
-    map.set('victory', buildPcmBuffer(ctx, 0.62, (d) => {
-      const melody = [
+    map.set('victory', buildPcmBuffer(ctx, 0.62, (d, sr) => {
+      [
         [523.25, 0.0, 0.09],
         [659.25, 0.09, 0.09],
         [783.99, 0.18, 0.09],
         [1046.5, 0.28, 0.28]
-      ];
-      const bass = [
+      ].forEach(([f, s, dur]) => mixTone(d, sr, { start: s, duration: dur, freq: f, type: 'pulse25', volume: 0.32 }));
+      [
         [261.63, 0.0, 0.18],
         [392.0, 0.18, 0.1],
         [523.25, 0.28, 0.28]
-      ];
-      melody.forEach(([f, s, dur]) => mixTone(d, { start: s, duration: dur, freq: f, type: 'pulse25', volume: 0.32 }));
-      bass.forEach(([f, s, dur]) => mixTone(d, { start: s, duration: dur, freq: f, type: 'triangle', volume: 0.42 }));
+      ].forEach(([f, s, dur]) => mixTone(d, sr, { start: s, duration: dur, freq: f, type: 'triangle', volume: 0.42 }));
     }));
 
-    map.set('gameover', buildPcmBuffer(ctx, 0.72, (d) => {
+    map.set('gameover', buildPcmBuffer(ctx, 0.72, (d, sr) => {
       [
         [392.0, 0.0, 0.12],
         [349.23, 0.13, 0.12],
         [329.63, 0.26, 0.12],
         [261.63, 0.39, 0.28]
-      ].forEach(([f, s, dur]) => mixTone(d, { start: s, duration: dur, freq: f, type: 'square', volume: 0.28 }));
+      ].forEach(([f, s, dur]) => mixTone(d, sr, { start: s, duration: dur, freq: f, type: 'square', volume: 0.28 }));
     }));
 
-    // Battle 2048 8-bit cues
-    map.set('attack_send', buildPcmBuffer(ctx, 0.24, (d) => {
-      mixTone(d, { start: 0, duration: 0.11, freq: 340, slideTo: 1180, type: 'pulse25', volume: 0.32 });
-      mixTone(d, { start: 0.08, duration: 0.12, freq: 680, slideTo: 1560, type: 'square', volume: 0.24 });
+    // Battle & Quest combat cues
+    map.set('attack_send', buildPcmBuffer(ctx, 0.22, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.1, freq: 360, slideTo: 1220, type: 'pulse25', volume: 0.3 });
+      mixTone(d, sr, { start: 0.07, duration: 0.11, freq: 700, slideTo: 1580, type: 'square', volume: 0.22 });
     }));
 
-    map.set('attack_hit', buildPcmBuffer(ctx, 0.28, (d) => {
-      mixTone(d, { start: 0, duration: 0.12, freq: 1400, slideTo: 300, type: 'noise', volume: 0.34 });
-      mixTone(d, { start: 0, duration: 0.18, freq: 290, slideTo: 82, type: 'square', volume: 0.35 });
+    map.set('attack_hit', buildPcmBuffer(ctx, 0.28, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.12, freq: 1400, slideTo: 300, type: 'noise', volume: 0.34 });
+      mixTone(d, sr, { start: 0, duration: 0.18, freq: 290, slideTo: 82, type: 'square', volume: 0.35 });
     }));
 
-    map.set('attack_block', buildPcmBuffer(ctx, 0.22, (d) => {
-      mixTone(d, { start: 0, duration: 0.06, freq: 587.33, type: 'pulse25', volume: 0.32 });
-      mixTone(d, { start: 0.055, duration: 0.13, freq: 1174.66, type: 'pulse25', volume: 0.3 });
+    map.set('attack_block', buildPcmBuffer(ctx, 0.22, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.06, freq: 587.33, type: 'pulse25', volume: 0.32 });
+      mixTone(d, sr, { start: 0.055, duration: 0.13, freq: 1174.66, type: 'pulse25', volume: 0.3 });
     }));
 
-    map.set('countdown', buildPcmBuffer(ctx, 0.14, (d) => {
-      mixTone(d, { start: 0, duration: 0.1, freq: 440, type: 'square', volume: 0.28 });
+    map.set('countdown', buildPcmBuffer(ctx, 0.14, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.1, freq: 440, type: 'square', volume: 0.28 });
     }));
 
-    map.set('go', buildPcmBuffer(ctx, 0.28, (d) => {
-      mixTone(d, { start: 0, duration: 0.22, freq: 880, type: 'pulse25', volume: 0.34 });
-      mixTone(d, { start: 0, duration: 0.22, freq: 440, type: 'triangle', volume: 0.36 });
+    map.set('go', buildPcmBuffer(ctx, 0.28, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.22, freq: 880, type: 'pulse25', volume: 0.34 });
+      mixTone(d, sr, { start: 0, duration: 0.22, freq: 440, type: 'triangle', volume: 0.36 });
+    }));
+
+    // Quest RPG cues
+    map.set('boss_crit', buildPcmBuffer(ctx, 0.24, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.07, freq: 660, slideTo: 1320, type: 'pulse25', volume: 0.34 });
+      mixTone(d, sr, { start: 0.06, duration: 0.14, freq: 1500, slideTo: 500, type: 'noise', volume: 0.25 });
+      mixTone(d, sr, { start: 0.04, duration: 0.15, freq: 220, type: 'triangle', volume: 0.44 });
+    }));
+
+    map.set('boss_defeat', buildPcmBuffer(ctx, 0.56, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.16, freq: 1600, slideTo: 240, type: 'noise', volume: 0.3 });
+      [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+        mixTone(d, sr, { start: 0.08 + i * 0.065, duration: 0.14, freq: f, type: 'pulse25', volume: 0.32 });
+      });
+      mixTone(d, sr, { start: 0.08, duration: 0.4, freq: 261.63, type: 'triangle', volume: 0.4 });
+    }));
+
+    map.set('relic_pick', buildPcmBuffer(ctx, 0.34, (d, sr) => {
+      [587.33, 880.0, 1174.66].forEach((f, i) => {
+        mixTone(d, sr, { start: i * 0.06, duration: 0.14, freq: f, type: 'pulse25', volume: 0.32 });
+      });
+    }));
+
+    map.set('level_up', buildPcmBuffer(ctx, 0.52, (d, sr) => {
+      [440, 554.37, 659.25, 880, 1108.73, 1318.5].forEach((f, i) => {
+        mixTone(d, sr, { start: i * 0.06, duration: 0.12, freq: f, type: 'pulse25', volume: 0.3 });
+      });
     }));
 
     return map;
   }
 
-  recreateContext() {
-    if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    if (this.ctx) {
-      try {
-        this.ctx.close();
-      } catch {}
-    }
-
-    this.configureAudioSession();
-    this.ctx = new AudioCtx();
-    this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = 0.28;
-    this.masterGain.connect(this.ctx.destination);
-    this.buffers = this.buildAllBuffers(this.ctx);
-    this.lastClock = this.ctx.currentTime;
-    this.lastClockWall = performance.now();
-
-    this.ctx.onstatechange = () => {
-      if (this.ctx && this.ctx.state === 'running') {
-        this.flushPending();
-      }
-    };
-
-    return this.ctx;
-  }
-
-  ensureReady() {
+  ensureContext() {
     if (!this.enabled) return null;
+    if (typeof window === 'undefined') return null;
+
     this.configureAudioSession();
 
     if (!this.ctx || this.ctx.state === 'closed') {
-      return this.recreateContext();
-    }
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
 
-    // Self-healing watchdog: detect iOS/WebKit stalled AudioContext clock
-    const nowWall = performance.now();
-    if (
-      this.ctx.state === 'running' &&
-      this.lastClockWall > 0 &&
-      nowWall - this.lastClockWall > 900 &&
-      this.ctx.currentTime === this.lastClock
-    ) {
-      return this.recreateContext();
-    }
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.28;
+      this.masterGain.connect(this.ctx.destination);
+      this.buffers = this.buildAllBuffers(this.ctx);
+      this.silentBuffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate || 44100);
+      this.primed = false;
 
-    if (this.ctx.currentTime !== this.lastClock) {
-      this.lastClock = this.ctx.currentTime;
-      this.lastClockWall = nowWall;
+      this.ctx.onstatechange = () => {
+        if (this.ctx && this.ctx.state === 'running') {
+          this.primed = true;
+          this.flushPending();
+        }
+      };
     }
 
     return this.ctx;
   }
 
+  /**
+   * Call ONLY from genuine user activation events (touchstart, touchend, click, keydown).
+   * Safely resumes if suspended/interrupted without ever destroying a running AudioContext.
+   */
   unlock() {
     if (!this.enabled) return null;
-    const ctx = this.ensureReady();
+    const ctx = this.ensureContext();
     if (!ctx) return null;
 
-    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
-      ctx.resume().then(() => this.flushPending()).catch(() => {});
+    // One-time silent HTML5 <audio> play unlocks iOS Safari media playback session
+    if (!this.htmlAudioUnlocked && typeof Audio !== 'undefined') {
+      this.htmlAudioUnlocked = true;
+      try {
+        const a = new Audio(SILENT_WAV_URI);
+        a.volume = 0.01;
+        a.playsInline = true;
+        const p = a.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {}
     }
 
-    // Lightweight 1-sample silent buffer pulse unlocks iOS Safari reliably
-    try {
-      const silent = ctx.createBuffer(1, 1, SAMPLE_RATE);
-      const src = ctx.createBufferSource();
-      src.buffer = silent;
-      src.connect(ctx.destination);
-      src.start(0);
-    } catch {}
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+      ctx.resume().then(() => {
+        this.primed = true;
+        this.flushPending();
+      }).catch(() => {});
+    }
+
+    // Play cached 1-sample silent buffer ONLY ONCE until context is running
+    if (!this.primed && this.silentBuffer) {
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = this.silentBuffer;
+        src.connect(ctx.destination);
+        src.onended = () => {
+          try {
+            src.disconnect();
+          } catch {}
+        };
+        src.start(0);
+        if (ctx.state === 'running') {
+          this.primed = true;
+        }
+      } catch {}
+    }
 
     return ctx;
   }
@@ -354,13 +382,16 @@ class ChiptuneSoundEngine {
       } catch {}
     };
 
-    const when = this.ctx.currentTime + Math.max(0, delaySec);
-    src.start(when);
+    if (delaySec > 0) {
+      src.start(this.ctx.currentTime + delaySec);
+    } else {
+      src.start();
+    }
   }
 
   play(key, { delaySec = 0, playbackRate = 1 } = {}) {
     if (!this.enabled) return;
-    const ctx = this.ensureReady();
+    const ctx = this.ensureContext();
     if (!ctx) return;
 
     if (ctx.state === 'running') {
@@ -368,7 +399,6 @@ class ChiptuneSoundEngine {
       return;
     }
 
-    // Queue briefly while AudioContext finishes resuming on gesture
     this.pendingQueue.push({ key, delaySec, playbackRate, queuedAt: performance.now() });
     if (this.pendingQueue.length > 6) {
       this.pendingQueue.shift();
@@ -386,7 +416,6 @@ class ChiptuneSoundEngine {
 
   playMerge(highestValue, mergeCount = 1, streak = 1, delaySec = 0.065) {
     const streakRate = Math.pow(1.035, Math.min(Math.max(0, streak - 1), 6));
-
     if (mergeCount >= 4) {
       this.play('combo_4', { delaySec, playbackRate: streakRate });
       return;
@@ -399,7 +428,6 @@ class ChiptuneSoundEngine {
       this.play('combo_2', { delaySec, playbackRate: streakRate });
       return;
     }
-
     const idx = Math.max(
       0,
       Math.min(CHIP_SCALE_HZ.length - 1, Math.round(Math.log2(highestValue)) - 2)
@@ -407,45 +435,20 @@ class ChiptuneSoundEngine {
     this.play(`merge_${idx}`, { delaySec, playbackRate: streakRate });
   }
 
-  playUndo(delaySec = 0) {
-    this.play('undo', { delaySec });
-  }
-
-  playSwap(delaySec = 0) {
-    this.play('swap', { delaySec });
-  }
-
-  playHammer(delaySec = 0) {
-    this.play('hammer', { delaySec });
-  }
-
-  playMilestone(delaySec = 0.14) {
-    this.play('milestone', { delaySec });
-  }
-
-  playVictory(delaySec = 0.12) {
-    this.play('victory', { delaySec });
-  }
-
-  playGameOver(delaySec = 0.24) {
-    this.play('gameover', { delaySec });
-  }
-
-  playAttackSend(delaySec = 0.08) {
-    this.play('attack_send', { delaySec });
-  }
-
-  playAttackHit(delaySec = 0) {
-    this.play('attack_hit', { delaySec });
-  }
-
-  playAttackBlock(delaySec = 0.05) {
-    this.play('attack_block', { delaySec });
-  }
-
-  playCountdown(isGo = false) {
-    this.play(isGo ? 'go' : 'countdown', { delaySec: 0 });
-  }
+  playUndo(delaySec = 0) { this.play('undo', { delaySec }); }
+  playSwap(delaySec = 0) { this.play('swap', { delaySec }); }
+  playHammer(delaySec = 0) { this.play('hammer', { delaySec }); }
+  playMilestone(delaySec = 0.14) { this.play('milestone', { delaySec }); }
+  playVictory(delaySec = 0.12) { this.play('victory', { delaySec }); }
+  playGameOver(delaySec = 0.24) { this.play('gameover', { delaySec }); }
+  playAttackSend(delaySec = 0.08) { this.play('attack_send', { delaySec }); }
+  playAttackHit(delaySec = 0) { this.play('attack_hit', { delaySec }); }
+  playAttackBlock(delaySec = 0.05) { this.play('attack_block', { delaySec }); }
+  playCountdown(isGo = false) { this.play(isGo ? 'go' : 'countdown', { delaySec: 0 }); }
+  playBossCrit(delaySec = 0.08) { this.play('boss_crit', { delaySec }); }
+  playBossDefeat(delaySec = 0.1) { this.play('boss_defeat', { delaySec }); }
+  playRelicPick(delaySec = 0) { this.play('relic_pick', { delaySec }); }
+  playLevelUp(delaySec = 0.12) { this.play('level_up', { delaySec }); }
 }
 
 export const sound = new ChiptuneSoundEngine();
@@ -454,8 +457,6 @@ export function triggerHaptic(pattern = 10) {
   if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
     try {
       navigator.vibrate(pattern);
-    } catch {
-      // Ignore unsupported environments
-    }
+    } catch {}
   }
 }

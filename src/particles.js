@@ -289,6 +289,29 @@ export class ParticleSystem {
     }
   }
 
+  /**
+   * Fires glowing 8-bit energy beams from merged tiles straight up toward the Quest Boss HP bar!
+   */
+  fireBossBeams(mergePoints, { damage = 0, isCrit = false } = {}) {
+    if (this.isReducedMotion() || !mergePoints.length || damage <= 0) return;
+
+    const target = { x: this.width / 2, y: 4 };
+    const color = isCrit ? '#F5C451' : '#EF7D4A';
+
+    for (const pt of mergePoints) {
+      this.spawnEnergyArc(pt, target, color);
+    }
+
+    const label = isCrit ? `💥 CRIT -${damage}` : `⚔ -${damage}`;
+    this.spawnPopup(this.width / 2, 24, label, {
+      color: '#FFFDF5',
+      bg: isCrit ? '#C64133' : '#B85A26',
+      size: isCrit ? 15 : 13.5,
+      rise: 22,
+      duration: 780
+    });
+  }
+
   loop(now) {
     const dt = Math.min(32, Math.max(8, now - this.lastTime));
     const step = dt / 16.667;

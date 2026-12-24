@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>2048 — Tactile Puzzle &amp; 1v1 Battle PWA</title>
-  <meta name="description" content="Play 2048 offline or in real-time 1v1 Battle mode with Freeze &amp; Stone combo attacks, Undo/Swap/Hammer power-ups, 8-bit chiptune audio, and a Daily Challenge.">
+  <title>2048 — Tactile Puzzle, Roguelike Quest &amp; 1v1 Battle PWA</title>
+  <meta name="description" content="Play 2048 offline or online: Classic, Daily Challenge, Roguelike Quest with Bosses &amp; Relics, and 1v1 Battle Arena with cloud progression save.">
   <meta name="theme-color" content="#F6F2EA" id="meta-theme-color">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="2048">
   <meta name="mobile-web-app-capable" content="yes">
 
-  <meta property="og:title" content="2048 — Tactile Puzzle &amp; 1v1 Battle">
-  <meta property="og:description" content="Slide, chain combos, launch Freeze &amp; Stone attacks in 1v1 Battle 2048, or conquer the Daily Challenge.">
+  <meta property="og:title" content="2048 — Puzzle, Quest &amp; 1v1 Battle">
+  <meta property="og:description" content="Merge tiles to defeat Floor Bosses, draft Balatro-style Relics, battle friends live 1v1, or conquer the Daily Challenge.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://2048.yoshiafk.dev">
 
@@ -44,8 +44,12 @@
     <header class="app-header">
       <div class="topbar">
         <div class="brand">
-          <img src="/icons/favicon.svg" alt="" class="brand-mark" width="30" height="30" aria-hidden="true">
+          <img src="/icons/favicon.svg" alt="" class="brand-mark" width="28" height="28" aria-hidden="true">
           <h1 class="brand-title">2048</h1>
+          <button id="btn-profile" class="profile-pill" type="button" title="Hero profile & Neon cloud save">
+            <span id="profile-cloud-dot" class="cloud-dot" aria-hidden="true"></span>
+            <span id="profile-level-label">Lv.1</span>
+          </button>
         </div>
 
         <div class="utility-actions">
@@ -89,7 +93,7 @@
         </div>
       </div>
 
-      <nav class="mode-switch" role="tablist" aria-label="Game mode">
+      <nav class="mode-switch mode-switch-4" role="tablist" aria-label="Game mode">
         <button id="mode-classic-btn" class="mode-tab is-active" role="tab" aria-selected="true" data-mode="classic" type="button">
           Classic
         </button>
@@ -97,13 +101,74 @@
           Daily
           <span id="daily-dot" class="daily-dot" aria-hidden="true"></span>
         </button>
+        <button id="mode-quest-btn" class="mode-tab" role="tab" aria-selected="false" data-mode="quest" type="button">
+          Quest
+        </button>
         <button id="mode-battle-btn" class="mode-tab" role="tab" aria-selected="false" data-mode="battle" type="button">
-          Battle 1v1
+          Battle
         </button>
       </nav>
     </header>
 
     <main class="stage-main">
+      <!-- Quest Roguelike Camp / Upgrade Shrine View -->
+      <section id="quest-lobby" class="battle-lobby is-hidden" aria-label="Quest Roguelike Camp">
+        <div class="lobby-card quest-camp-card">
+          <div class="quest-hero-bar">
+            <div class="quest-hero-left">
+              <span id="quest-rank-badge" class="quest-rank-badge">Lv.1 Novice</span>
+              <div class="xp-track" aria-label="Hero XP progress">
+                <div id="quest-xp-fill" class="xp-fill" style="width: 0%"></div>
+              </div>
+            </div>
+            <div class="quest-hero-right">
+              <span id="quest-shards-display" class="shards-pill">✦ 0</span>
+              <span id="quest-best-floor" class="best-floor-label">Best F0</span>
+            </div>
+          </div>
+
+          <div class="quest-cta-group">
+            <button id="btn-quest-start" class="btn-primary lobby-cta" type="button">
+              Start Quest Run
+            </button>
+            <button id="btn-quest-new-run" class="btn-secondary is-hidden" type="button">
+              New Run
+            </button>
+          </div>
+
+          <div class="shrine-header">
+            <span class="lobby-label">Permanent Shrine Upgrades</span>
+            <span class="shrine-hint">Saved to cloud ☁</span>
+          </div>
+
+          <div id="shrine-list" class="shrine-list"></div>
+        </div>
+      </section>
+
+      <!-- Active Quest Boss HUD Strip -->
+      <section id="quest-hud" class="quest-hud is-hidden" aria-label="Floor Boss status">
+        <div id="boss-row" class="boss-row">
+          <div id="boss-avatar-box" class="boss-avatar-box">
+            <span id="boss-avatar" class="boss-avatar">🟢</span>
+            <span id="boss-floor-tag" class="boss-floor-tag">F1</span>
+          </div>
+          <div class="boss-info">
+            <div class="boss-top-row">
+              <span id="boss-name" class="boss-name">Tile Slime</span>
+              <span id="boss-hp-text" class="boss-hp-text">150 / 150</span>
+            </div>
+            <div class="boss-hp-track">
+              <div id="boss-hp-fill" class="boss-hp-fill" style="width: 100%"></div>
+            </div>
+            <div id="quest-relic-strip" class="relic-strip" aria-label="Active relics"></div>
+          </div>
+          <div class="boss-right">
+            <span id="boss-intent" class="boss-intent">Chill</span>
+            <button id="btn-quest-camp" class="leave-btn" type="button">Camp</button>
+          </div>
+        </div>
+      </section>
+
       <!-- Battle 1v1 Lobby View -->
       <section id="battle-lobby" class="battle-lobby is-hidden" aria-label="Battle 1v1 Lobby">
         <div class="lobby-card">
@@ -118,7 +183,6 @@
             <input id="battle-nickname" class="lobby-input" type="text" maxlength="16" placeholder="Player" autocomplete="off">
           </label>
 
-          <!-- Solo Quick Battle vs AI -->
           <div class="lobby-section">
             <div class="lobby-section-row">
               <span class="lobby-label">Quick Match vs. AI</span>
@@ -135,7 +199,6 @@
 
           <div class="lobby-divider"><span>or battle a friend live</span></div>
 
-          <!-- Online Room Create / Join -->
           <div id="lobby-online-controls" class="lobby-section">
             <button id="btn-battle-create" class="btn-secondary lobby-cta" type="button">
               Create 1v1 Room
@@ -146,7 +209,6 @@
             </div>
           </div>
 
-          <!-- Waiting Room Panel -->
           <div id="lobby-waiting" class="lobby-waiting is-hidden">
             <span class="lobby-label">Share Room Code</span>
             <div id="waiting-room-code" class="room-code-display">----</div>
@@ -159,7 +221,7 @@
         </div>
       </section>
 
-      <!-- Live Battle Rival Strip (shown during active Battle match) -->
+      <!-- Live Battle Rival Strip -->
       <section id="battle-hud" class="battle-hud is-hidden" aria-label="Rival status">
         <div class="rival-row">
           <div id="rival-miniboard" class="rival-miniboard" aria-label="Rival mini board"></div>
@@ -187,11 +249,11 @@
         </div>
       </section>
 
-      <!-- Score & Daily Context Strip -->
+      <!-- Score & Context Strip -->
       <section id="hud-bar" class="hud-bar" aria-label="Score and game controls">
         <div class="score-group">
           <div class="stat-pill">
-            <span class="stat-label">Score</span>
+            <span id="stat-primary-label" class="stat-label">Score</span>
             <span id="stat-score" class="stat-value">0</span>
             <span id="score-delta" class="score-delta" aria-hidden="true"></span>
           </div>
@@ -238,13 +300,14 @@
           <div id="tile-layer" class="tile-layer"></div>
           <canvas id="particle-canvas" class="particle-canvas" aria-hidden="true"></canvas>
 
-          <!-- Overlay Modal inside Board for Win / Daily Clear / Game Over / Battle Countdown & Result -->
+          <!-- Overlay inside Board for Win / Daily Clear / Game Over / Battle / Quest Relic Draft -->
           <div id="board-overlay" class="board-overlay is-hidden" role="dialog" aria-modal="false" aria-labelledby="overlay-title">
             <div class="overlay-card">
               <span id="overlay-kicker" class="overlay-kicker">VICTORY</span>
               <h2 id="overlay-title" class="overlay-title">2048 Forged</h2>
               <p id="overlay-subtitle" class="overlay-subtitle">Keep merging to push your high score even further.</p>
               <div id="overlay-stats" class="overlay-stats is-hidden"></div>
+              <div id="relic-draft-list" class="relic-draft-list is-hidden"></div>
               <div id="overlay-actions" class="overlay-actions">
                 <button id="btn-overlay-primary" class="btn-primary" type="button">Keep Playing</button>
                 <button id="btn-overlay-secondary" class="btn-secondary" type="button">New Game</button>
@@ -313,6 +376,59 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
 
+  <!-- Hero Profile & Neon Cloud Save Modal (No Sign-Up Needed!) -->
+  <div id="profile-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="profile-modal-title" class="modal-title">Hero &amp; Cloud Save</h2>
+        <button id="btn-close-profile" class="icon-btn" type="button" aria-label="Close profile">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body profile-body">
+        <div class="profile-summary-box">
+          <div class="profile-summary-top">
+            <strong id="modal-rank-title">Lv.1 Novice</strong>
+            <span id="modal-shards-count" class="shards-pill">✦ 0</span>
+          </div>
+          <div class="xp-track">
+            <div id="modal-xp-fill" class="xp-fill" style="width: 0%"></div>
+          </div>
+          <span id="modal-xp-text" class="profile-xp-sub">0 / 125 XP</span>
+        </div>
+
+        <label class="lobby-field">
+          <span class="lobby-label">Hero Name</span>
+          <input id="profile-nickname-input" class="lobby-input" type="text" maxlength="16" placeholder="Player" autocomplete="off">
+        </label>
+
+        <div class="profile-stats-grid">
+          <div class="overlay-stat-box"><strong id="pstat-floor">F0</strong><span>Best Floor</span></div>
+          <div class="overlay-stat-box"><strong id="pstat-classic">0</strong><span>Classic Best</span></div>
+          <div class="overlay-stat-box"><strong id="pstat-battles">0</strong><span>Battle Wins</span></div>
+        </div>
+
+        <div class="sync-card">
+          <div class="sync-card-head">
+            <span class="lobby-label">Cloud Sync Code (No Sign-Up)</span>
+            <span id="modal-cloud-status" class="cloud-status-tag">Synced</span>
+          </div>
+          <div class="sync-code-row">
+            <code id="modal-sync-code" class="sync-code-value">••••-••••</code>
+            <button id="btn-copy-sync-code" class="action-pill" type="button">Copy</button>
+          </div>
+          <p class="sync-hint">Progress auto-saves to cloud. Paste your Sync Code on another device to carry your Hero, Upgrades &amp; active Quest run over:</p>
+          <div class="join-row">
+            <input id="link-sync-input" class="lobby-input code-input" type="text" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters">
+            <button id="btn-link-sync" class="action-pill action-pill-accent" type="button">Load</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- How to Play Modal -->
   <div id="help-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
     <div class="modal-sheet">
@@ -329,20 +445,20 @@
 
         <div class="rule-list">
           <div class="rule-item">
+            <div class="rule-tag">Quest Roguelike RPG</div>
+            <p>Every merge attacks the Floor Boss! Multi-merges and <code>64+</code> joins deal bonus damage and <strong>Stun</strong> the boss (+2 moves). Beat each boss to draft <strong>1 of 3 Relics</strong> and earn <strong>Shards (✦)</strong> for permanent Shrine upgrades.</p>
+          </div>
+          <div class="rule-item">
             <div class="rule-tag">Undo (Z) &middot; Swap (X) &middot; Hammer (C)</div>
-            <p><strong>Undo</strong> reverts your last move. <strong>Swap</strong> trades any two tiles. <strong>Hammer</strong> smashes a tile or Stone Blocker — and melts ❄️ Ice off a Frozen tile without destroying it!</p>
+            <p><strong>Undo</strong> reverts your last move. <strong>Swap</strong> trades two tiles. <strong>Hammer</strong> smashes tiles/Stones and melts ❄️ Ice without destroying your tile.</p>
           </div>
           <div class="rule-item">
-            <div class="rule-tag">Battle 1v1 Arena</div>
-            <p>Fight an AI Rival or share a 4-letter room link for live 1v1! Land <strong>Double/Triple combos</strong>, <strong>3× Chains</strong>, or <strong>64+/128+</strong> joins to send <strong>❄️ Freeze</strong> and <strong>🪨 Stone</strong> attacks. When an attack warns incoming, land any merge before the bar empties to <strong>🛡️ Block</strong> it!</p>
-          </div>
-          <div class="rule-item">
-            <div class="rule-tag">Daily Challenge</div>
-            <p>Every day generates a shared deterministic seed. Forge <strong>1024</strong> to clear (or <strong>2048</strong> for the Crown) and share your emoji board.</p>
+            <div class="rule-tag">Battle 1v1 &amp; Daily Challenge</div>
+            <p>Fight an AI Rival or friend room with Freeze &amp; Stone combo attacks, or play today&rsquo;s shared Daily Challenge seed.</p>
           </div>
         </div>
 
-        <p class="modal-footnote"><strong>Milestones:</strong> Classic refills power-ups at 256 / 512 / 1024 / 2048. Battle grants +1 Hammer at 128, 256, and 512.</p>
+        <p class="modal-footnote"><strong>Cloud Save:</strong> All XP, Shards, Shrine Upgrades, and mid-run Quest progress auto-save to Neon Postgres — no account needed.</p>
       </div>
     </div>
   </div>

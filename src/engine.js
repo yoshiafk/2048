@@ -14,7 +14,8 @@ export const MAX_UNDO_HISTORY = 12;
 export const INITIAL_CHARGES = {
   classic: { undo: 3, swap: 2, hammer: 1 },
   daily: { undo: 3, swap: 2, hammer: 1 },
-  battle: { undo: 2, swap: 2, hammer: 2 }
+  battle: { undo: 2, swap: 2, hammer: 2 },
+  quest: { undo: 2, swap: 1, hammer: 2 }
 };
 
 /**
@@ -145,9 +146,20 @@ export function hasAnyPowerUp(state) {
 /**
  * Generates a fresh game state for 'classic', 'daily', or 'battle' mode.
  */
-export function createGameState({ mode = 'classic', dateKey = getLocalDateKey(), seed } = {}) {
+export function createGameState({
+  mode = 'classic',
+  dateKey = getLocalDateKey(),
+  seed,
+  fourChance = 0.1
+} = {}) {
   const resolvedMode =
-    mode === 'daily' ? 'daily' : mode === 'battle' ? 'battle' : 'classic';
+    mode === 'daily'
+      ? 'daily'
+      : mode === 'battle'
+        ? 'battle'
+        : mode === 'quest'
+          ? 'quest'
+          : 'classic';
   const resolvedSeed =
     typeof seed === 'number'
       ? seed >>> 0
@@ -161,6 +173,7 @@ export function createGameState({ mode = 'classic', dateKey = getLocalDateKey(),
     dateKey: resolvedMode === 'daily' ? dateKey : null,
     seed: resolvedSeed,
     rngState: resolvedSeed,
+    fourChance: Math.max(0.05, Math.min(0.75, Number(fourChance) || 0.1)),
     nextTileId: 1,
     tiles: [],
     score: 0,
@@ -193,7 +206,8 @@ function spawnTileInPlace(state) {
 
   const idx = Math.floor(drawRandom(state) * empty.length);
   const cell = empty[idx];
-  const value = drawRandom(state) < 0.9 ? 2 : 4;
+  const fourProb = Math.max(0.05, Math.min(0.75, Number(state.fourChance) || 0.1));
+  const value = drawRandom(state) < 1 - fourProb ? 2 : 4;
   const tile = {
     id: state.nextTileId++,
     value,
