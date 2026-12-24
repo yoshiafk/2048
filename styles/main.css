@@ -114,7 +114,10 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
   min-height: 100%;
+  overflow-x: clip;
   background: var(--bg-page);
   color: var(--ink-primary);
   font-family: var(--font-sans);
@@ -129,9 +132,9 @@ body {
   justify-content: center;
   min-height: 100dvh;
   padding:
-    max(14px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-top))
     max(14px, env(safe-area-inset-right))
-    max(14px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-bottom))
     max(14px, env(safe-area-inset-left));
 }
 
@@ -146,7 +149,8 @@ button {
 }
 
 button:focus-visible,
-.board:focus-visible {
+.board:focus-visible,
+input:focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
@@ -158,11 +162,22 @@ button:focus-visible,
 /* App Shell */
 .app-shell {
   width: 100%;
-  max-width: 452px;
+  max-width: 444px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  overflow-x: clip;
+}
+
+/* Header (2 clean rows — guaranteed zero horizontal overflow on 320px–430px phones) */
+.app-header {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
 }
 
 /* Top Bar */
@@ -170,26 +185,29 @@ button:focus-visible,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
   box-shadow: 0 2px 6px rgba(45, 36, 25, 0.18);
   flex-shrink: 0;
 }
 
 .brand-title {
   margin: 0;
-  font-size: 1.5rem;
+  font-size: 1.42rem;
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1;
@@ -197,25 +215,29 @@ button:focus-visible,
 
 /* Mode Segmented Control */
 .mode-switch {
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: 12px;
   padding: 3px;
-  gap: 2px;
+  gap: 3px;
 }
 
 .mode-tab {
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  padding: 6px 13px;
-  border-radius: 999px;
+  padding: 7px 8px;
+  border-radius: 9px;
   font-size: 0.8125rem;
   font-weight: 700;
   color: var(--ink-secondary);
+  white-space: nowrap;
+  min-width: 0;
   transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 
@@ -234,6 +256,7 @@ button:focus-visible,
   height: 6px;
   border-radius: 50%;
   background: var(--accent-primary);
+  flex-shrink: 0;
   transition: background-color 200ms ease, transform 200ms ease;
 }
 
@@ -246,17 +269,19 @@ button:focus-visible,
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .icon-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--ink-secondary);
   background: transparent;
+  flex-shrink: 0;
   transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
 }
 
@@ -278,9 +303,11 @@ button:focus-visible,
 .stage-main {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 10px;
   flex: 1;
   justify-content: center;
+  width: 100%;
+  min-width: 0;
 }
 
 /* HUD Bar */
@@ -519,8 +546,9 @@ button:focus-visible,
 
 .board {
   position: relative;
-  width: min(100%, 428px, calc(100dvh - 295px));
-  min-width: 268px;
+  width: min(100%, 420px, calc(100dvh - 325px));
+  min-width: min(100%, 248px);
+  max-width: 100%;
   aspect-ratio: 1 / 1;
   background: var(--bg-board);
   border-radius: var(--radius-board);
@@ -530,6 +558,10 @@ button:focus-visible,
   user-select: none;
   -webkit-user-select: none;
   transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+
+.app-shell.is-battle-active .board {
+  width: min(100%, 392px, calc(100dvh - 392px));
 }
 
 .board.bump-left { transform: translateX(-5px); }
@@ -1193,6 +1225,400 @@ button:focus-visible,
   color: var(--ink-primary);
 }
 
+/* ==========================================================================
+   Battle 2048 — Lobby, Rival Mini-Board, Attack Alerts & Hazard Tiles
+   ========================================================================== */
+
+/* Hazard Tiles: Frozen (Ice) & Stone Blocker */
+.tile.is-frozen .tile-inner {
+  box-shadow:
+    inset 0 0 0 2.5px #7dd3fc,
+    inset 0 0 18px rgba(125, 211, 252, 0.52),
+    0 4px 12px rgba(56, 189, 248, 0.28);
+  filter: saturate(0.75) brightness(1.06);
+}
+
+.tile.is-stone .tile-inner {
+  background: linear-gradient(145deg, #5c564f 0%, #3d3934 100%);
+  color: #e7e1d8;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.35),
+    var(--shadow-tile);
+}
+
+.tile-hazard-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 5px;
+  pointer-events: none;
+}
+
+.tile.is-frozen .tile-hazard-badge {
+  background: rgba(14, 116, 144, 0.92);
+  color: #e0f2fe;
+}
+
+.tile.is-stone .tile-hazard-badge {
+  background: rgba(24, 21, 18, 0.72);
+  color: #f5efe6;
+}
+
+/* Battle Lobby */
+.battle-lobby {
+  width: 100%;
+  min-width: 0;
+}
+
+.lobby-card {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-key);
+}
+
+.lobby-head {
+  text-align: center;
+}
+
+.lobby-kicker {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  color: var(--accent-primary);
+  margin-bottom: 4px;
+}
+
+.lobby-title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.lobby-sub {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.lobby-field,
+.lobby-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lobby-section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lobby-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.lobby-input {
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.code-input {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  text-align: center;
+}
+
+.diff-switch {
+  display: inline-flex;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.diff-btn {
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.diff-btn.is-active {
+  background: var(--bg-surface-elevated);
+  color: var(--ink-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.lobby-cta {
+  width: 100%;
+  text-align: center;
+}
+
+.lobby-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.lobby-divider::before,
+.lobby-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.join-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.lobby-waiting {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px 2px;
+}
+
+.room-code-display {
+  font-family: var(--font-mono);
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  padding: 10px 18px 10px 24px;
+  border-radius: 13px;
+  background: var(--bg-surface);
+  border: 1px dashed var(--accent-primary);
+  color: var(--ink-primary);
+}
+
+.waiting-status {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-secondary);
+}
+
+.waiting-actions {
+  width: 100%;
+  display: flex;
+  gap: 8px;
+}
+
+/* Live Battle Rival Strip */
+.battle-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+.rival-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 8px 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.rival-miniboard {
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  grid-template-rows: repeat(4, 1fr);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg-board);
+  box-shadow: var(--shadow-tray);
+}
+
+.mini-cell {
+  border-radius: 2.5px;
+  background: var(--bg-well);
+}
+
+.mini-cell[data-tier="low"] { background: #e7dcc8; }
+.mini-cell[data-tier="mid"] { background: #e98d57; }
+.mini-cell[data-tier="high"] { background: #dc503c; }
+.mini-cell[data-tier="gold"] { background: #e2ae36; }
+.mini-cell[data-tier="stone"] { background: #5a544d; }
+.mini-cell[data-tier="frozen"] { background: #38bdf8; }
+
+.rival-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rival-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rival-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.transport-badge {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--accent-tint);
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.rival-metrics {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.rival-score {
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.battle-lead {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.battle-lead.is-ahead { color: #3d9a62; }
+.battle-lead.is-behind { color: var(--accent-danger); }
+
+.battle-clock-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.battle-timer {
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.battle-timer.is-urgent {
+  color: var(--accent-danger);
+}
+
+.leave-btn {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.leave-btn:hover {
+  color: var(--ink-primary);
+}
+
+/* Incoming Attack Alert Bar */
+.incoming-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(198, 65, 51, 0.16);
+  border: 1px solid var(--accent-danger);
+  animation: incomingPulse 420ms ease-in-out infinite alternate;
+}
+
+.incoming-text {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  text-align: center;
+}
+
+.incoming-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.incoming-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--accent-danger);
+  transform-origin: left center;
+}
+
+@keyframes incomingPulse {
+  from { border-color: rgba(198, 65, 51, 0.55); }
+  to { border-color: var(--accent-danger); }
+}
+
 /* Responsive Refinements */
 @media (max-width: 420px) {
   :root {
@@ -1207,21 +1633,21 @@ button:focus-visible,
   }
 
   .mode-tab {
-    padding: 5px 10px;
+    padding: 6px 6px;
     font-size: 0.78rem;
   }
 
   .stat-pill {
     padding: 6px 9px;
-    min-width: 68px;
+    min-width: 0;
   }
 
   .stat-value {
-    font-size: 0.98rem;
+    font-size: 0.96rem;
   }
 
   .powerup-key {
-    padding: 9px 8px;
+    padding: 9px 7px;
     gap: 5px;
   }
 
@@ -1243,7 +1669,8 @@ button:focus-visible,
   .tile-inner,
   .board,
   .score-delta,
-  .toast {
+  .toast,
+  .incoming-bar {
     animation: none !important;
     transition-duration: 1ms !important;
   }

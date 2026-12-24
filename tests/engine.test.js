@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyBattleAttack,
   buildDailyShareText,
+  computeBattleAttack,
   createGameState,
   deserializeState,
+  exportCompactBoard,
   hasAvailableMoves,
   serializeState,
   slideBoard,
@@ -18,7 +21,10 @@ function makeCustomState(tiles, overrides = {}) {
     id: t.id ?? idx + 1,
     value: t.value,
     row: t.row,
-    col: t.col
+    col: t.col,
+    ...(t.kind ? { kind: t.kind } : {}),
+    ...(t.frozenTurns ? { frozenTurns: t.frozenTurns } : {}),
+    ...(t.stoneTurns ? { stoneTurns: t.stoneTurns } : {})
   }));
   base.nextTileId = base.tiles.reduce((m, t) => Math.max(m, t.id), 0) + 1;
   return Object.assign(base, overrides);
@@ -78,7 +84,6 @@ test('useUndo restores exact board, score, moves, and deterministic RNG state', 
   const beforeRng = state.rngState;
   const beforeScore = state.score;
 
-  // Slide in a direction that actually moves
   let moved = false;
   for (const dir of ['left', 'right', 'up', 'down']) {
     const r = slideBoard(state, dir);
@@ -104,7 +109,6 @@ test('useUndo restores exact board, score, moves, and deterministic RNG state', 
 });
 
 test('useSwap exchanges two tiles and can rescue a locked board', () => {
-  // Checkerboard of 2, 4, 8, 16 with zero adjacent matches
   const locked = [];
   const vals = [
     [2, 4, 8, 16],
@@ -121,7 +125,6 @@ test('useSwap exchanges two tiles and can rescue a locked board', () => {
   const state = makeCustomState(locked, { gameOver: true });
   assert.equal(hasAvailableMoves(state.tiles), false);
 
-  // Swap (0,0)=2 with (1,0)=32 -> now (1,0)=2 is adjacent to (2,0)=2!
   const res = useSwap(state, 1, 5);
   assert.equal(res.ok, true);
   assert.equal(state.charges.swap, 1);
@@ -140,11 +143,70 @@ test('useHammer removes targeted tile and prevents smashing the last remaining t
   assert.equal(state.tiles.length, 1);
   assert.equal(state.charges.hammer, 0);
 
-  // Give another hammer charge and confirm last tile cannot be smashed
   state.charges.hammer = 1;
   const res2 = useHammer(state, 11);
   assert.equal(res2.ok, false);
   assert.equal(res2.reason, 'last_tile');
+});
+
+test('Battle Stone Blocker blocks sliding, decays on moves, and crumbles to 0', () => {
+  const state = makeCustomState(
+    [
+      { id: 1, kind: 'stone', value: 0, row: 0, col: 1, stoneTurns: 1 },
+      { id: 2, value: 2, row: 0, col: 3 }
+    ],
+    { mode: 'battle' }
+  );
+
+  const res = slideBoard(state, 'left');
+  assert.equal(res.moved, true);
+  // Tile 2 stops at col 2 because stone was at col 1 during slide, then stone crumbles
+  const tile2 = state.tiles.find((t) => t.id === 2);
+  assert.equal(tile2.col, 2);
+  assert.equal(res.crumbledStones.length, 1);
+  assert.equal(state.tiles.some((t) => t.kind === 'stone'), false);
+});
+
+test('Battle Frozen tile stays pinned during slide, and Hammer breaks ice keeping tile intact', () => {
+  const state = makeCustomState(
+    [
+      { id: 1, value: 64, row: 0, col: 0, frozenTurns: 3 },
+      { id: 2, value: 64, row: 0, col: 2 }
+    ],
+    { mode: 'battle', charges: { undo: 2, swap: 2, hammer: 2 } }
+  );
+
+  const res = slideBoard(state, 'left');
+  assert.equal(res.moved, true);
+  // Tile 2 stops at col 1 instead of merging into frozen tile 1
+  const tile1 = state.tiles.find((t) => t.id === 1);
+  const tile2 = state.tiles.find((t) => t.id === 2);
+  assert.equal(tile1.value, 64);
+  assert.equal(tile1.frozenTurns, 2);
+  assert.equal(tile2.col, 1);
+
+  // Hammering frozen tile 1 melts its ice without deleting it
+  const hRes = useHammer(state, 1);
+  assert.equal(hRes.ok, true);
+  assert.equal(hRes.unfrozen.id, 1);
+  assert.equal(state.tiles.find((t) => t.id === 1).frozenTurns, undefined);
+});
+
+test('applyBattleAttack & computeBattleAttack & exportCompactBoard work cleanly', () => {
+  const state = createGameState({ mode: 'battle', seed: 1234 });
+  const freezeAttack = computeBattleAttack({ moved: true, merges: [{}, {}], highestMerged: 8 }, 1);
+  assert.equal(freezeAttack.type, 'freeze');
+
+  const stoneAttack = computeBattleAttack({ moved: true, merges: [{}], highestMerged: 128 }, 1);
+  assert.equal(stoneAttack.type, 'stone');
+
+  const applied = applyBattleAttack(state, 'stone');
+  assert.equal(applied.ok, true);
+  assert.equal(applied.type, 'stone');
+
+  const compact = exportCompactBoard(state.tiles);
+  assert.equal(compact.length, 16);
+  assert.ok(compact.includes(-1));
 });
 
 test('Classic mode unlocks milestone charges when forging 256, 512, 1024, and 2048', () => {

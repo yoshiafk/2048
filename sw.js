@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yoshiafk-2048-v3';
+const CACHE_NAME = 'yoshiafk-2048-v4';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -9,6 +9,8 @@ const PRECACHE_ASSETS = [
   '/src/engine.js',
   '/src/sound.js',
   '/src/particles.js',
+  '/src/battle.js',
+  '/src/bot.js',
   '/src/app.js',
   '/icons/favicon.svg',
   '/favicon.ico',
@@ -28,13 +30,9 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
@@ -50,42 +48,52 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Cache-first for same-origin app shell assets with background refresh
+  // Never intercept Battle multiplayer API endpoints
+  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+    return;
+  }
+
   if (url.origin === self.location.origin) {
-    if (request.mode === 'navigate') {
+    // Cache-first for static icons (immutable visuals)
+    if (url.pathname.startsWith('/icons/') || url.pathname === '/favicon.ico') {
       event.respondWith(
-        fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
+        caches.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((res) => {
+            if (res && res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(request, copy));
             }
-            return response;
-          })
-          .catch(() => caches.match('/index.html'))
+            return res;
+          });
+        })
       );
       return;
     }
 
+    // Network-first with fast offline cache fallback for HTML, CSS, and JS
+    // so updates & bugfixes take effect immediately when online.
     event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && response.ok && response.type === 'basic') {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => cached);
-
-        return cached || networkFetch;
-      })
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            const cacheKey = request.mode === 'navigate' ? '/index.html' : request;
+            caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy));
+          }
+          return response;
+        })
+        .catch(() => {
+          if (request.mode === 'navigate') {
+            return caches.match('/index.html');
+          }
+          return caches.match(request);
+        })
     );
     return;
   }
 
-  // Runtime cache for Google Fonts stylesheets & font files
+  // Runtime cache for Google Fonts
   if (
     url.origin === 'https://fonts.googleapis.com' ||
     url.origin === 'https://fonts.gstatic.com'

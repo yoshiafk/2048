@@ -8,11 +8,13 @@ import {
 export const GRID_SIZE = 4;
 export const CLASSIC_WIN_TILE = 2048;
 export const DAILY_TARGET_TILE = 1024;
+export const BATTLE_DURATION_SEC = 180;
 export const MAX_UNDO_HISTORY = 12;
 
 export const INITIAL_CHARGES = {
   classic: { undo: 3, swap: 2, hammer: 1 },
-  daily: { undo: 3, swap: 2, hammer: 1 }
+  daily: { undo: 3, swap: 2, hammer: 1 },
+  battle: { undo: 2, swap: 2, hammer: 2 }
 };
 
 /**
@@ -25,6 +27,15 @@ export const CLASSIC_MILESTONES = [
   { tile: 2048, reward: { undo: 1, swap: 1, hammer: 1 }, label: '2048 Forged! +1 to all power-ups' }
 ];
 
+/**
+ * Battle mode refills Hammer charges on big merges to counter incoming Stones & Freeze.
+ */
+export const BATTLE_MILESTONES = [
+  { tile: 128, reward: { hammer: 1 }, label: '+1 Hammer earned (128 forged)' },
+  { tile: 256, reward: { hammer: 1 }, label: '+1 Hammer earned (256 forged)' },
+  { tile: 512, reward: { hammer: 1, swap: 1 }, label: '+1 Hammer & Swap (512 forged)' }
+];
+
 const VECTORS = {
   up: { dr: -1, dc: 0 },
   down: { dr: 1, dc: 0 },
@@ -32,13 +43,31 @@ const VECTORS = {
   right: { dr: 0, dc: 1 }
 };
 
+export function isStoneTile(tile) {
+  return Boolean(tile && tile.kind === 'stone');
+}
+
+export function isFrozenTile(tile) {
+  return Boolean(tile && tile.frozenTurns > 0);
+}
+
+export function isImmovableTile(tile) {
+  return isStoneTile(tile) || isFrozenTile(tile);
+}
+
 function cloneTiles(tiles) {
-  return tiles.map((t) => ({
-    id: t.id,
-    value: t.value,
-    row: t.row,
-    col: t.col
-  }));
+  return tiles.map((t) => {
+    const copy = {
+      id: t.id,
+      value: t.value,
+      row: t.row,
+      col: t.col
+    };
+    if (t.kind) copy.kind = t.kind;
+    if (t.frozenTurns > 0) copy.frozenTurns = t.frozenTurns;
+    if (t.stoneTurns > 0) copy.stoneTurns = t.stoneTurns;
+    return copy;
+  });
 }
 
 function buildGrid(tiles) {
@@ -67,22 +96,42 @@ function getEmptyCells(tiles) {
 export function getMaxTile(tiles) {
   let max = 0;
   for (const t of tiles) {
-    if (t.value > max) max = t.value;
+    if (!isStoneTile(t) && t.value > max) max = t.value;
   }
   return max;
 }
 
+/**
+ * Checks whether at least one slide direction can move or merge any tile
+ * (respecting Stone blockers and Frozen tiles in Battle mode).
+ */
 export function hasAvailableMoves(tiles) {
-  if (tiles.length < GRID_SIZE * GRID_SIZE) return true;
   const grid = buildGrid(tiles);
+  const dirs = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1]
+  ];
+
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
-      const current = grid[r][c];
-      if (!current) return true;
-      if (r + 1 < GRID_SIZE && grid[r + 1][c]?.value === current.value) return true;
-      if (c + 1 < GRID_SIZE && grid[r][c + 1]?.value === current.value) return true;
+      const tile = grid[r][c];
+      if (!tile || isImmovableTile(tile)) continue;
+
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nr >= GRID_SIZE || nc < 0 || nc >= GRID_SIZE) continue;
+        const neighbor = grid[nr][nc];
+        if (!neighbor) return true;
+        if (!isImmovableTile(neighbor) && neighbor.value === tile.value) {
+          return true;
+        }
+      }
     }
   }
+
   return false;
 }
 
@@ -94,27 +143,29 @@ export function hasAnyPowerUp(state) {
 }
 
 /**
- * Generates a fresh game state for either 'classic' or 'daily' mode.
+ * Generates a fresh game state for 'classic', 'daily', or 'battle' mode.
  */
 export function createGameState({ mode = 'classic', dateKey = getLocalDateKey(), seed } = {}) {
-  const isDaily = mode === 'daily';
+  const resolvedMode =
+    mode === 'daily' ? 'daily' : mode === 'battle' ? 'battle' : 'classic';
   const resolvedSeed =
     typeof seed === 'number'
       ? seed >>> 0
-      : isDaily
+      : resolvedMode === 'daily'
         ? getDailySeed(dateKey)
         : ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
 
   const state = {
     version: 1,
-    mode: isDaily ? 'daily' : 'classic',
-    dateKey: isDaily ? dateKey : null,
+    mode: resolvedMode,
+    dateKey: resolvedMode === 'daily' ? dateKey : null,
+    seed: resolvedSeed,
     rngState: resolvedSeed,
     nextTileId: 1,
     tiles: [],
     score: 0,
     moves: 0,
-    charges: { ...INITIAL_CHARGES[isDaily ? 'daily' : 'classic'] },
+    charges: { ...INITIAL_CHARGES[resolvedMode] },
     usedPowerUps: { undo: 0, swap: 0, hammer: 0 },
     unlockedMilestones: [],
     won: false,
@@ -171,7 +222,7 @@ function createUndoSnapshot(state) {
 
 /**
  * Slides the board in one of 'up' | 'down' | 'left' | 'right'.
- * Mutates state in place and returns rich transition metadata for smooth animation.
+ * Handles Stone blockers and Frozen tiles cleanly for Battle 2048.
  */
 export function slideBoard(state, direction) {
   const vector = VECTORS[direction];
@@ -196,7 +247,6 @@ export function slideBoard(state, direction) {
   let scoreGain = 0;
   let highestMerged = 0;
 
-  // Clear transient flags
   for (const tile of state.tiles) {
     delete tile.isNew;
     delete tile.mergedFrom;
@@ -208,10 +258,19 @@ export function slideBoard(state, direction) {
     Array(GRID_SIZE).fill(null)
   );
 
+  // Pre-place immovable tiles (stones & frozen tiles) so movable tiles stop cleanly before them
+  for (const tile of state.tiles) {
+    if (isImmovableTile(tile)) {
+      const pinned = { ...tile };
+      placedGrid[pinned.row][pinned.col] = pinned;
+      newTiles.push(pinned);
+    }
+  }
+
   for (const r of rowOrder) {
     for (const c of colOrder) {
       const tile = grid[r][c];
-      if (!tile) continue;
+      if (!tile || isImmovableTile(tile)) continue;
 
       let targetR = r;
       let targetC = c;
@@ -238,10 +297,10 @@ export function slideBoard(state, direction) {
 
       if (
         blocker &&
+        !isImmovableTile(blocker) &&
         blocker.value === tile.value &&
         !mergedThisTurn.has(blocker.id)
       ) {
-        // Merge moving tile into blocker at (nextR, nextC)
         const mergedValue = tile.value * 2;
         const mergedTile = {
           id: state.nextTileId++,
@@ -254,7 +313,6 @@ export function slideBoard(state, direction) {
           ]
         };
 
-        // Replace blocker in newTiles with mergedTile
         const blockerIndex = newTiles.findIndex((t) => t.id === blocker.id);
         if (blockerIndex !== -1) {
           newTiles.splice(blockerIndex, 1);
@@ -300,6 +358,8 @@ export function slideBoard(state, direction) {
       merges: [],
       retiredTiles: [],
       spawnedTile: null,
+      crumbledStones: [],
+      unfrozenTiles: [],
       highestMerged: 0,
       unlockedRewards: [],
       justWon: false,
@@ -309,32 +369,59 @@ export function slideBoard(state, direction) {
     };
   }
 
-  // Commit move and push previous state onto undo stack
+  // Commit undo snapshot
   state.undoStack.push(snapshot);
   if (state.undoStack.length > MAX_UNDO_HISTORY) {
     state.undoStack.shift();
   }
 
-  state.tiles = newTiles;
+  // Decay Battle hazards (Frozen turns melt, Stone blockers crumble)
+  const crumbledStones = [];
+  const unfrozenTiles = [];
+  const survivedTiles = [];
+
+  for (const t of newTiles) {
+    if (isStoneTile(t)) {
+      t.stoneTurns = Math.max(0, (t.stoneTurns || 1) - 1);
+      if (t.stoneTurns <= 0) {
+        crumbledStones.push(t);
+        continue;
+      }
+    } else if (isFrozenTile(t)) {
+      t.frozenTurns = Math.max(0, t.frozenTurns - 1);
+      if (t.frozenTurns <= 0) {
+        delete t.frozenTurns;
+        unfrozenTiles.push(t);
+      }
+    }
+    survivedTiles.push(t);
+  }
+
+  state.tiles = survivedTiles;
   state.score += scoreGain;
   state.moves += 1;
 
   const spawnedTile = spawnTileInPlace(state);
 
-  // Check classic milestone power-up unlocks
+  // Check milestone power-up unlocks
   const unlockedRewards = [];
-  if (state.mode === 'classic') {
-    for (const milestone of CLASSIC_MILESTONES) {
-      if (
-        highestMerged >= milestone.tile &&
-        !state.unlockedMilestones.includes(milestone.tile)
-      ) {
-        state.unlockedMilestones.push(milestone.tile);
-        for (const [key, amount] of Object.entries(milestone.reward)) {
-          state.charges[key] += amount;
-        }
-        unlockedRewards.push(milestone);
+  const milestones =
+    state.mode === 'classic'
+      ? CLASSIC_MILESTONES
+      : state.mode === 'battle'
+        ? BATTLE_MILESTONES
+        : [];
+
+  for (const milestone of milestones) {
+    if (
+      highestMerged >= milestone.tile &&
+      !state.unlockedMilestones.includes(milestone.tile)
+    ) {
+      state.unlockedMilestones.push(milestone.tile);
+      for (const [key, amount] of Object.entries(milestone.reward)) {
+        state.charges[key] += amount;
       }
+      unlockedRewards.push(milestone);
     }
   }
 
@@ -344,12 +431,12 @@ export function slideBoard(state, direction) {
   let justDailyCrown = false;
   const maxTile = getMaxTile(state.tiles);
 
-  if (state.mode === 'classic') {
+  if (state.mode === 'classic' || state.mode === 'battle') {
     if (!state.won && maxTile >= CLASSIC_WIN_TILE) {
       state.won = true;
       justWon = true;
     }
-  } else {
+  } else if (state.mode === 'daily') {
     if (!state.dailyCleared && maxTile >= DAILY_TARGET_TILE) {
       state.dailyCleared = true;
       justDailyCleared = true;
@@ -369,6 +456,8 @@ export function slideBoard(state, direction) {
     merges,
     retiredTiles,
     spawnedTile,
+    crumbledStones,
+    unfrozenTiles,
     highestMerged,
     unlockedRewards,
     justWon,
@@ -376,6 +465,93 @@ export function slideBoard(state, direction) {
     justDailyCrown,
     gameOver: state.gameOver
   };
+}
+
+/**
+ * Applies an incoming Battle 2048 attack ('freeze' | 'stone') to a player's board.
+ */
+export function applyBattleAttack(state, attackType) {
+  if (attackType === 'stone') {
+    const empty = getEmptyCells(state.tiles);
+    if (empty.length > 0) {
+      const cell = empty[Math.floor(Math.random() * empty.length)];
+      const stone = {
+        id: state.nextTileId++,
+        kind: 'stone',
+        value: 0,
+        row: cell.row,
+        col: cell.col,
+        stoneTurns: 4,
+        isNew: true
+      };
+      state.tiles.push(stone);
+      state.gameOver = !hasAvailableMoves(state.tiles);
+      return { ok: true, type: 'stone', tile: stone, gameOver: state.gameOver };
+    }
+    // Board full — fall back to freeze
+    attackType = 'freeze';
+  }
+
+  if (attackType === 'freeze') {
+    const candidates = state.tiles.filter((t) => !isImmovableTile(t));
+    if (candidates.length === 0) return { ok: false, reason: 'no_target' };
+
+    // Prefer mid-tier tiles (<= 128) so attacks stay tense without feeling unfair
+    const fairPool = candidates.filter((t) => t.value <= 128);
+    const pool = fairPool.length > 0 ? fairPool : candidates;
+    const target = pool[Math.floor(Math.random() * pool.length)];
+    target.frozenTurns = 3;
+    state.gameOver = !hasAvailableMoves(state.tiles);
+    return { ok: true, type: 'freeze', tile: target, gameOver: state.gameOver };
+  }
+
+  return { ok: false, reason: 'unknown_attack' };
+}
+
+/**
+ * Determines whether a slide move triggers an attack against your Battle rival.
+ */
+export function computeBattleAttack(slideResult, streak = 1) {
+  if (!slideResult || !slideResult.moved || slideResult.merges.length === 0) {
+    return null;
+  }
+
+  if (
+    slideResult.merges.length >= 3 ||
+    streak >= 5 ||
+    slideResult.highestMerged >= 128
+  ) {
+    return { type: 'stone', label: '🪨 STONE SENT!' };
+  }
+
+  if (
+    slideResult.merges.length >= 2 ||
+    streak >= 3 ||
+    slideResult.highestMerged >= 64
+  ) {
+    return { type: 'freeze', label: '❄️ FREEZE SENT!' };
+  }
+
+  return null;
+}
+
+/**
+ * Packs a 4x4 board into a tiny 16-integer array for real-time Rival mini-board sync:
+ *  0 = empty, >0 = normal tile value, -1 = stone blocker, <-1 = frozen tile (-value).
+ */
+export function exportCompactBoard(tiles) {
+  const cells = new Array(GRID_SIZE * GRID_SIZE).fill(0);
+  for (const t of tiles) {
+    const idx = t.row * GRID_SIZE + t.col;
+    if (isStoneTile(t)) {
+      cells[idx] = -1;
+    } else if (isFrozenTile(t)) {
+      cells[idx] = -t.value;
+    } else {
+      cells[idx] = t.value;
+    }
+  }
+  return cells;
 }
 
 /**
@@ -444,20 +620,31 @@ export function useSwap(state, tileIdA, tileIdB) {
 }
 
 /**
- * Power-up 3: Smash (remove) a chosen tile from the board.
- * Disallowed when only 1 tile remains so the board never becomes empty.
+ * Power-up 3: Hammer — shatters a tile or Stone Blocker, or melts ice off a Frozen tile!
  */
 export function useHammer(state, tileId) {
   if (state.charges.hammer <= 0) {
     return { ok: false, reason: 'no_charges' };
   }
-  if (state.tiles.length <= 1) {
-    return { ok: false, reason: 'last_tile' };
-  }
 
   const index = state.tiles.findIndex((t) => t.id === tileId);
   if (index === -1) {
     return { ok: false, reason: 'not_found' };
+  }
+
+  const target = state.tiles[index];
+
+  // Hammering a Frozen tile breaks the ice without destroying your tile!
+  if (isFrozenTile(target)) {
+    delete target.frozenTurns;
+    state.charges.hammer -= 1;
+    state.usedPowerUps.hammer += 1;
+    state.gameOver = !hasAvailableMoves(state.tiles);
+    return { ok: true, unfrozen: target, removed: null, gameOver: state.gameOver };
+  }
+
+  if (state.tiles.length <= 1) {
+    return { ok: false, reason: 'last_tile' };
   }
 
   for (const t of state.tiles) {
@@ -471,7 +658,7 @@ export function useHammer(state, tileId) {
   state.usedPowerUps.hammer += 1;
   state.gameOver = !hasAvailableMoves(state.tiles);
 
-  return { ok: true, removed, gameOver: state.gameOver };
+  return { ok: true, removed, unfrozen: null, gameOver: state.gameOver };
 }
 
 /**
@@ -520,17 +707,6 @@ export function buildDailyShareText(state, streak = 1) {
       : `Best ${maxTile}`;
 
   const grid = buildGrid(state.tiles);
-  const emojiFor = (val) => {
-    if (!val) return '⬜';
-    if (val <= 4) return '🟨';
-    if (val <= 16) return '🟧';
-    if (val <= 64) return '🟥';
-    if (val <= 256) return '🟫';
-    if (val <= 1024) return '🟧';
-    return '🟨';
-  };
-
-  // Distinct ceramic progression squares for visual board snapshot
   const tileGlyph = (val) => {
     if (!val) return '▫️';
     if (val <= 4) return '⬜';
@@ -549,7 +725,6 @@ export function buildDailyShareText(state, streak = 1) {
     }
     rows.push(line);
   }
-  void emojiFor;
 
   const pu = state.usedPowerUps;
   const totalPu = pu.undo + pu.swap + pu.hammer;
