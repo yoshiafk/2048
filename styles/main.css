@@ -473,6 +473,43 @@ button:focus-visible,
   flex-shrink: 0;
 }
 
+.streak-pill {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--accent-primary);
+  border: 1px solid rgba(196, 106, 52, 0.35);
+  white-space: nowrap;
+  flex-shrink: 0;
+  animation: streakPop 220ms cubic-bezier(0.2, 0.95, 0.3, 1);
+}
+
+.streak-pill.is-hot {
+  background: var(--accent-primary);
+  color: var(--ink-inverse);
+  border-color: transparent;
+  box-shadow: 0 2px 8px rgba(196, 106, 52, 0.35);
+}
+
+@keyframes streakPop {
+  0% { transform: scale(0.75); }
+  55% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+.stat-pill.is-pulsing {
+  animation: scorePulse 260ms cubic-bezier(0.2, 0.95, 0.3, 1);
+}
+
+@keyframes scorePulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.05); border-color: var(--accent-primary); }
+  100% { transform: scale(1); }
+}
+
 /* Board Frame & Ceramic Tray */
 .board-frame {
   width: 100%;
@@ -499,6 +536,43 @@ button:focus-visible,
 .board.bump-right { transform: translateX(5px); }
 .board.bump-up { transform: translateY(-5px); }
 .board.bump-down { transform: translateY(5px); }
+
+.board.shake-light {
+  animation: boardShakeLight 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.board.shake-medium {
+  animation: boardShakeMedium 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.board.shake-heavy {
+  animation: boardShakeHeavy 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.board.rim-flash {
+  box-shadow: var(--shadow-tray), 0 0 0 2.5px var(--accent-gold), 0 0 24px rgba(214, 148, 31, 0.32);
+}
+
+@keyframes boardShakeLight {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-2px, 1px, 0); }
+  60% { transform: translate3d(2px, -1px, 0); }
+}
+
+@keyframes boardShakeMedium {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-4px, 2px, 0); }
+  45% { transform: translate3d(4px, -2px, 0); }
+  75% { transform: translate3d(-2px, 1px, 0); }
+}
+
+@keyframes boardShakeHeavy {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-6px, 3px, 0) scale(1.008); }
+  35% { transform: translate3d(6px, -3px, 0) scale(1.006); }
+  58% { transform: translate3d(-4px, 2px, 0); }
+  80% { transform: translate3d(2px, -1px, 0); }
+}
 
 .board.mode-swap {
   box-shadow: var(--shadow-tray), 0 0 0 2px var(--accent-primary);
@@ -562,6 +636,8 @@ button:focus-visible,
 }
 
 .tile-inner {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   height: 100%;
   border-radius: var(--radius-tile);
@@ -580,6 +656,26 @@ button:focus-visible,
     inset 0 1px 0 rgba(255, 255, 255, 0.38),
     inset 0 -2px 0 rgba(0, 0, 0, 0.12);
   transition: transform 140ms cubic-bezier(0.2, 0.95, 0.3, 1), box-shadow 150ms ease;
+}
+
+.tile.is-sheen .tile-inner::after {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 252, 235, 0.55) 50%,
+    transparent 70%
+  );
+  transform: translateX(-140%) skewX(-18deg);
+  animation: tileSheen 520ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
+  pointer-events: none;
+}
+
+@keyframes tileSheen {
+  0% { transform: translateX(-140%) skewX(-18deg); }
+  100% { transform: translateX(140%) skewX(-18deg); }
 }
 
 /* Ceramic Tile Value Colors */
@@ -613,7 +709,7 @@ button:focus-visible,
   color: var(--tile-super-fg);
 }
 
-/* Tile Animations — timed to glide impact so sliding tiles visually collide before popping */
+/* Tile Animations — timed to glide impact with directional squash & stretch */
 .tile.is-new .tile-inner {
   animation: tileSpawn 185ms cubic-bezier(0.2, 0.95, 0.3, 1) 90ms both;
 }
@@ -623,7 +719,15 @@ button:focus-visible,
 }
 
 .tile.is-merged .tile-inner {
-  animation: tilePop 185ms cubic-bezier(0.2, 0.95, 0.3, 1) 100ms both;
+  animation: tilePop 210ms cubic-bezier(0.2, 0.95, 0.3, 1) 100ms both;
+}
+
+.tile.is-merged.is-merged-h .tile-inner {
+  animation: tilePopH 220ms cubic-bezier(0.2, 0.95, 0.3, 1) 100ms both;
+}
+
+.tile.is-merged.is-merged-v .tile-inner {
+  animation: tilePopV 220ms cubic-bezier(0.2, 0.95, 0.3, 1) 100ms both;
 }
 
 .tile.is-swapped .tile-inner {
@@ -638,8 +742,22 @@ button:focus-visible,
 
 @keyframes tilePop {
   0% { transform: scale(0.78); opacity: 0; }
-  35% { transform: scale(1.13); opacity: 1; }
+  38% { transform: scale(1.14); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes tilePopH {
+  0% { transform: scale(0.76, 0.92); opacity: 0; }
+  32% { transform: scale(0.92, 1.15); opacity: 1; }
+  65% { transform: scale(1.08, 0.96); opacity: 1; }
+  100% { transform: scale(1, 1); opacity: 1; }
+}
+
+@keyframes tilePopV {
+  0% { transform: scale(0.92, 0.76); opacity: 0; }
+  32% { transform: scale(1.15, 0.92); opacity: 1; }
+  65% { transform: scale(0.96, 1.08); opacity: 1; }
+  100% { transform: scale(1, 1); opacity: 1; }
 }
 
 @keyframes tileSwapPop {

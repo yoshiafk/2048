@@ -59,8 +59,10 @@ const el = {
   statusBanner: document.getElementById('status-banner'),
   statusBadge: document.getElementById('status-badge'),
   statusText: document.getElementById('status-text'),
+  streakPill: document.getElementById('streak-pill'),
   btnCancelPowerup: document.getElementById('btn-cancel-powerup'),
 
+  scorePill: document.getElementById('stat-score')?.closest('.stat-pill'),
   board: document.getElementById('board'),
   tileLayer: document.getElementById('tile-layer'),
   particleCanvas: document.getElementById('particle-canvas'),
@@ -104,6 +106,7 @@ let overlayState = null; // null | 'win' | 'daily_clear' | 'daily_crown' | 'game
 let tileElements = new Map(); // tileId -> HTMLElement
 let retiringNodes = new Set();
 let transitionTimers = new Set();
+let mergeStreak = 0;
 let boardMetrics = { cellSize: 80, gap: 11 };
 let toastTimer = null;
 let deferredInstallPrompt = null;
@@ -290,16 +293,56 @@ function renderTilesFull() {
   updateSwapSelectionVisuals();
 }
 
-function renderSlideTransition(result) {
+function triggerBoardJuice(mergeCount, highestValue) {
+  el.board.classList.remove('shake-light', 'shake-medium', 'shake-heavy', 'rim-flash');
+  void el.board.offsetWidth;
+
+  let shakeClass = null;
+  let duration = 220;
+  if (highestValue >= 1024 || mergeCount >= 4) {
+    shakeClass = 'shake-heavy';
+    duration = 340;
+  } else if (highestValue >= 256 || mergeCount >= 3) {
+    shakeClass = 'shake-medium';
+    duration = 260;
+  } else if (highestValue >= 32 || mergeCount >= 2) {
+    shakeClass = 'shake-light';
+    duration = 210;
+  }
+
+  if (shakeClass) {
+    el.board.classList.add(shakeClass);
+    setTimeout(() => el.board.classList.remove(shakeClass), duration);
+  }
+
+  if (highestValue >= 128 || mergeCount >= 2) {
+    el.board.classList.add('rim-flash');
+    setTimeout(() => el.board.classList.remove('rim-flash'), 340);
+  }
+}
+
+function renderSlideTransition(result, direction) {
   // Cleanly settle any in-flight retiring tiles from a rapid prior move
   flushPendingTransitions();
+
+  const isHorizontal = direction === 'left' || direction === 'right';
+  const mergeAxisClass = isHorizontal ? 'is-merged-h' : 'is-merged-v';
 
   // 1. Glide retiring tiles all the way into their merge destination
   const batchRetired = [];
   for (const retired of result.retiredTiles) {
     const node = tileElements.get(retired.id);
     if (node) {
-      node.classList.remove('is-new', 'is-new-instant', 'is-merged', 'is-swapped', 'is-swapping');
+      node.classList.remove(
+        'is-new',
+        'is-new-instant',
+        'is-merged',
+        'is-merged-h',
+        'is-merged-v',
+        'is-sheen',
+        'is-swapped',
+        'is-swapping'
+      );
       node.classList.add('is-retiring');
       applyTileGeometry(node, retired);
       tileElements.delete(retired.id);
@@ -332,32 +375,47 @@ function renderSlideTransition(result) {
     if (!node) {
       node = createTileElement(tile);
       if (tile.mergedFrom) {
-        node.classList.add('is-merged');
+        node.classList.add('is-merged', mergeAxisClass);
+        if (tile.value >= 64) {
+          node.classList.add('is-sheen');
+        }
       } else if (tile.isNew) {
         node.classList.add('is-new');
       }
       el.tileLayer.appendChild(node);
       tileElements.set(tile.id, node);
     } else {
-      node.classList.remove('is-new', 'is-new-instant', 'is-merged', 'is-swapped', 'is-swapping');
+      node.classList.remove(
+        'is-new',
+        'is-new-instant',
+        'is-merged',
+        'is-merged-h',
+        'is-merged-v',
+        'is-sheen',
+        'is-swapped',
+        'is-swapping'
+      );
       node.dataset.value = tile.value > 2048 ? 'super' : String(tile.value);
       applyTileGeometry(node, tile);
     }
   }
 
-  // 4. Particle shimmer timed right at merge collision (~100ms)
+  // 4. Multi-merge & milestone visual choreography timed right at tile impact (~95ms)
   if (result.merges.length > 0) {
     const mergesSnapshot = result.merges;
+    const highestVal = result.highestMerged;
+    const streakSnapshot = mergeStreak;
+
     scheduleCleanup(() => {
-      for (const merge of mergesSnapshot) {
-        if (merge.value >= 128) {
-          const { x, y } = getTileCenterOnCanvas(merge.row, merge.col);
-          particles.burst(x, y, merge.value, {
-            count: merge.value >= 1024 ? 22 : 13,
-            smash: false
-          });
-        }
-      }
+      const points = mergesSnapshot.map((merge) => {
+        const { x, y } = getTileCenterOnCanvas(merge.row, merge.col);
+        return { x, y, value: merge.value };
+      });
+      particles.celebrateMerges(points, {
+        highestValue: highestVal,
+        streak: streakSnapshot
+      });
+      triggerBoardJuice(points.length, highestVal);
     }, 95);
   }
 }
@@ -460,6 +518,8 @@ function updateStatusBanner() {
   if (!gameState) return;
   el.statusBanner.classList.remove('is-targeting', 'is-targeting-hammer');
   el.btnCancelPowerup.classList.add('is-hidden');
+  el.streakPill.classList.add('is-hidden');
+  el.streakPill.classList.remove('is-hot');
 
   if (activePowerUp === 'swap') {
     el.statusBanner.classList.add('is-targeting');
@@ -479,6 +539,15 @@ function updateStatusBanner() {
     el.statusText.textContent = 'Tap any tile to shatter it off the board.';
     el.btnCancelPowerup.classList.remove('is-hidden');
     return;
+  }
+
+  if (mergeStreak >= 2) {
+    el.streakPill.classList.remove('is-hidden');
+    el.streakPill.textContent =
+      mergeStreak >= 5 ? `⚡ ${mergeStreak}× HOT` : `🔥 ${mergeStreak}× CHAIN`;
+    if (mergeStreak >= 4) {
+      el.streakPill.classList.add('is-hot');
+    }
   }
 
   if (gameState.mode === 'daily') {
@@ -625,30 +694,46 @@ function bumpBoard(direction) {
   setTimeout(() => el.board.classList.remove(cls), 120);
 }
 
+function pulseScorePill() {
+  if (!el.scorePill) return;
+  el.scorePill.classList.remove('is-pulsing');
+  void el.scorePill.offsetWidth;
+  el.scorePill.classList.add('is-pulsing');
+  setTimeout(() => el.scorePill.classList.remove('is-pulsing'), 280);
+}
+
 function handleSlide(direction) {
   if (overlayState) return;
   if (activePowerUp) {
     cancelPowerUpMode();
   }
 
+  sound.unlock();
+
   const result = slideBoard(gameState, direction);
   if (!result.moved) {
     bumpBoard(direction);
-    sound.playBump();
+    sound.playBump(0);
     triggerHaptic(6);
     return;
   }
 
-  renderSlideTransition(result);
+  mergeStreak = result.merges.length > 0 ? mergeStreak + 1 : 0;
+
+  renderSlideTransition(result, direction);
   persistCurrentState();
 
-  sound.playSlide();
+  sound.playSlide(0);
   if (result.merges.length > 0) {
     popScoreDelta(result.scoreGain);
-    setTimeout(() => {
-      sound.playMerge(result.highestMerged, result.merges.length);
-    }, 65);
-    triggerHaptic(result.highestMerged >= 128 ? [12, 18, 12] : 10);
+    if (result.merges.length >= 2 || result.highestMerged >= 32) {
+      pulseScorePill();
+    }
+    // Scheduled synchronously on Web Audio hardware clock (no setTimeout dropouts!)
+    sound.playMerge(result.highestMerged, result.merges.length, mergeStreak, 0.068);
+    triggerHaptic(
+      result.merges.length >= 2 || result.highestMerged >= 128 ? [12, 18, 14] : 10
+    );
   } else {
     triggerHaptic(5);
   }
@@ -656,13 +741,13 @@ function handleSlide(direction) {
   if (result.unlockedRewards.length > 0) {
     showToast(result.unlockedRewards[result.unlockedRewards.length - 1].label);
     if (!result.justWon) {
-      setTimeout(() => sound.playMilestone(), 140);
+      sound.playMilestone(0.15);
     }
   }
 
   if (result.justDailyCleared) {
     recordDailyCleared(gameState.dateKey);
-    setTimeout(() => sound.playVictory(), 120);
+    sound.playVictory(0.13);
     updateHUD();
     setTimeout(() => showOverlay('daily_clear'), 260);
     return;
@@ -670,14 +755,14 @@ function handleSlide(direction) {
 
   if (result.justDailyCrown) {
     recordDailyCleared(gameState.dateKey);
-    setTimeout(() => sound.playVictory(), 120);
+    sound.playVictory(0.13);
     updateHUD();
     setTimeout(() => showOverlay('daily_crown'), 260);
     return;
   }
 
   if (result.justWon && !gameState.keepPlaying) {
-    setTimeout(() => sound.playVictory(), 120);
+    sound.playVictory(0.13);
     updateHUD();
     setTimeout(() => showOverlay('win'), 260);
     return;
@@ -686,25 +771,25 @@ function handleSlide(direction) {
   updateHUD();
 
   if (result.gameOver) {
-    setTimeout(() => {
-      sound.playGameOver();
-      showOverlay('gameover');
-    }, 280);
+    sound.playGameOver(0.26);
+    setTimeout(() => showOverlay('gameover'), 280);
   }
 }
 
 function handleUndoAction() {
   if (activePowerUp) cancelPowerUpMode();
+  sound.unlock();
   const res = useUndo(gameState);
   if (!res.ok) {
     showToast(res.reason === 'no_charges' ? 'No Undo charges left' : 'Nothing to undo yet');
     return;
   }
 
+  mergeStreak = 0;
   hideOverlay();
   persistCurrentState();
   renderTilesFull();
-  sound.playUndo();
+  sound.playUndo(0);
   triggerHaptic(10);
   updateHUD();
 }
@@ -825,6 +910,7 @@ function handleTileClick(tileId) {
 }
 
 function startFreshGame(mode = activeMode) {
+  mergeStreak = 0;
   hideOverlay();
   todayKey = getLocalDateKey();
   gameState = createGameState({ mode, dateKey: todayKey });
@@ -837,6 +923,7 @@ function startFreshGame(mode = activeMode) {
 function switchMode(mode) {
   if (mode === activeMode && gameState) return;
   activeMode = mode;
+  mergeStreak = 0;
   hideOverlay();
   gameState = loadStateForMode(mode);
   cancelPowerUpMode();
@@ -1095,6 +1182,17 @@ function initInputs() {
 
   el.board.addEventListener('pointercancel', () => {
     pointerStart = null;
+  });
+
+  // Keep Web Audio unlocked across desktop, mobile Safari/Chrome, and PWA background/resume cycles
+  const unlockAudio = () => sound.unlock();
+  window.addEventListener('pointerdown', unlockAudio, { passive: true });
+  window.addEventListener('touchstart', unlockAudio, { passive: true });
+  window.addEventListener('keydown', unlockAudio, { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      sound.unlock();
+    }
   });
 
   // Resize observer keeps tile pixel coordinates razor-sharp
