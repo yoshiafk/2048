@@ -30,6 +30,12 @@ import { BattleBot } from './bot.js';
 import { OnlineBattleClient } from './battle.js';
 import { profileStore } from './profile.js';
 import {
+  getBossIconName,
+  getRelicIconName,
+  getUpgradeIconName,
+  renderIcon
+} from './icons.js';
+import {
   computeRunEndBonus,
   createQuestRun,
   getRelicDef,
@@ -85,6 +91,7 @@ const el = {
 
   questHud: document.getElementById('quest-hud'),
   bossRow: document.getElementById('boss-row'),
+  bossAvatarBox: document.getElementById('boss-avatar-box'),
   bossAvatar: document.getElementById('boss-avatar'),
   bossFloorTag: document.getElementById('boss-floor-tag'),
   bossName: document.getElementById('boss-name'),
@@ -397,9 +404,16 @@ function syncTileDecorations(node, tile) {
   const inner = node.firstElementChild;
   if (!inner) return;
 
+  let label = inner.querySelector('.tile-face-label');
+  if (!label) {
+    label = document.createElement('span');
+    label.className = 'tile-face-label';
+    inner.prepend(label);
+  }
+
   let badge = inner.querySelector('.tile-hazard-badge');
   if (stone) {
-    inner.childNodes[0].textContent = '🪨';
+    label.innerHTML = renderIcon('stone', { size: 28 });
     if (!badge) {
       badge = document.createElement('span');
       badge.className = 'tile-hazard-badge';
@@ -407,14 +421,14 @@ function syncTileDecorations(node, tile) {
     }
     badge.textContent = String(tile.stoneTurns || 1);
   } else {
-    inner.childNodes[0].textContent = String(tile.value);
+    label.textContent = String(tile.value);
     if (frozen) {
       if (!badge) {
         badge = document.createElement('span');
         badge.className = 'tile-hazard-badge';
         inner.appendChild(badge);
       }
-      badge.textContent = `❄${tile.frozenTurns}`;
+      badge.innerHTML = `${renderIcon('frost', { size: 10 })}<span>${tile.frozenTurns}</span>`;
     } else if (badge) {
       badge.remove();
     }
@@ -428,7 +442,6 @@ function createTileElement(tile) {
 
   const inner = document.createElement('div');
   inner.className = 'tile-inner';
-  inner.appendChild(document.createTextNode(''));
   node.appendChild(inner);
 
   syncTileDecorations(node, tile);
@@ -640,9 +653,18 @@ function awardHeroXp(amount) {
   const res = profileStore.grantXp(amount);
   if (res.leveledUp) {
     sound.playLevelUp(0.12);
-    showToast(`✨ Level Up! Lv.${res.newLevel} ${profileStore.getRank()}`);
+    showToast(`Level Up! Lv.${res.newLevel} ${profileStore.getRank()}`);
   }
   return res;
+}
+
+function getBossSemanticKey(floor) {
+  if (floor === 1) return 'slime';
+  if (floor === 2) return 'frost';
+  if (floor === 3) return 'golem';
+  if (floor === 4) return 'sentinel';
+  if (floor === 5) return 'dragon';
+  return 'ascended';
 }
 
 function renderProfileUI() {
@@ -651,6 +673,7 @@ function renderProfileUI() {
   const xpInfo = getXpProgress(p.xp);
   const rankTitle = profileStore.getRank();
   const pct = Math.round(xpInfo.ratio * 100);
+  const shardSvg = renderIcon('shard', { size: 13 });
 
   // Topbar Hero Pill + Cloud Sync Dot
   if (el.profileLevelLabel) {
@@ -671,7 +694,7 @@ function renderProfileUI() {
     el.questXpFill.style.width = `${pct}%`;
   }
   if (el.questShardsDisplay) {
-    el.questShardsDisplay.textContent = `✦ ${p.shards.toLocaleString()}`;
+    el.questShardsDisplay.innerHTML = `${shardSvg}<span>${p.shards.toLocaleString()}</span>`;
   }
   if (el.questBestFloor) {
     el.questBestFloor.textContent = `Best F${p.stats.bestFloor || 0}`;
@@ -698,7 +721,7 @@ function renderProfileUI() {
       const row = document.createElement('div');
       row.className = 'shrine-row';
       row.innerHTML = `
-        <span class="shrine-icon" aria-hidden="true">${upg.icon}</span>
+        <span class="shrine-icon" aria-hidden="true">${renderIcon(getUpgradeIconName(upg.key), { size: 19 })}</span>
         <div class="shrine-info">
           <div class="shrine-title-row">
             <span class="shrine-name">${upg.name}</span>
@@ -711,7 +734,7 @@ function renderProfileUI() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `shrine-buy-btn${maxed ? ' is-maxed' : ''}`;
-      btn.textContent = maxed ? 'MAX' : `✦ ${cost}`;
+      btn.innerHTML = maxed ? 'MAX' : `${renderIcon('shard', { size: 12 })}<span>${cost}</span>`;
       btn.disabled = maxed || !canBuy;
       btn.addEventListener('click', () => {
         sound.unlock();
@@ -719,7 +742,7 @@ function renderProfileUI() {
         if (res.ok) {
           sound.playRelicPick(0);
           triggerHaptic(12);
-          showToast(`${upg.icon} ${upg.name} upgraded to Lv.${res.level}!`);
+          showToast(`${upg.name} upgraded to Lv.${res.level}`);
         }
       });
 
@@ -733,7 +756,7 @@ function renderProfileUI() {
     el.modalRankTitle.textContent = `Lv.${p.level} ${rankTitle}`;
   }
   if (el.modalShardsCount) {
-    el.modalShardsCount.textContent = `✦ ${p.shards.toLocaleString()}`;
+    el.modalShardsCount.innerHTML = `${shardSvg}<span>${p.shards.toLocaleString()}</span>`;
   }
   if (el.modalXpFill) {
     el.modalXpFill.style.width = `${pct}%`;
@@ -783,7 +806,10 @@ function triggerBossHitAnim(isCrit = false) {
 function updateQuestHud() {
   if (activeMode !== 'quest' || questPhase !== 'playing' || !questRun) return;
   const { boss, floor, relics } = questRun;
-  el.bossAvatar.textContent = boss.avatar;
+  if (el.bossAvatarBox) {
+    el.bossAvatarBox.dataset.boss = getBossSemanticKey(floor);
+  }
+  el.bossAvatar.innerHTML = renderIcon(getBossIconName(floor), { size: 24 });
   el.bossFloorTag.textContent = `F${floor}`;
   el.bossName.textContent = boss.name;
   el.bossHpText.textContent = `${boss.hp.toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
@@ -801,8 +827,8 @@ function updateQuestHud() {
           ? 'freeze'
           : 'stone'
         : boss.ability;
-    const icon = nextType === 'stone' ? '🪨' : '❄️';
-    el.bossIntent.textContent = `${icon} ${boss.movesUntilCast}mv`;
+    const iconName = nextType === 'stone' ? 'stone' : 'frost';
+    el.bossIntent.innerHTML = `${renderIcon(iconName, { size: 12 })}<span>${boss.movesUntilCast}mv</span>`;
     if (boss.movesUntilCast <= 1) {
       el.bossIntent.classList.add('is-danger');
     } else if (boss.movesUntilCast > boss.cooldown) {
@@ -823,7 +849,7 @@ function updateQuestHud() {
       const chip = document.createElement('span');
       chip.className = 'relic-chip';
       chip.title = `${def.name} (Lv.${r.level}): ${def.desc}`;
-      chip.textContent = `${def.icon}${r.level > 1 ? '²' : ''}`;
+      chip.innerHTML = `${renderIcon(getRelicIconName(r.id), { size: 12 })}${r.level > 1 ? '<span>2</span>' : ''}`;
       el.questRelicStrip.appendChild(chip);
     }
   }
@@ -912,13 +938,13 @@ function updateHUD() {
 
   if (gameState.mode === 'quest' && questRun) {
     el.statSecondaryLabel.textContent = 'Run Shards';
-    el.statSecondaryValue.textContent = `✦ ${questRun.shardsEarned}`;
+    el.statSecondaryValue.textContent = `${questRun.shardsEarned} sh`;
     el.pillDailyMeta.classList.add('is-hidden');
     el.btnShareInline.classList.add('is-hidden');
     updateQuestHud();
   } else if (gameState.mode === 'battle') {
     el.statSecondaryLabel.textContent = 'Attacks';
-    el.statSecondaryValue.textContent = `${battle.stats.attacksSent} ⚔`;
+    el.statSecondaryValue.textContent = `${battle.stats.attacksSent} sent`;
     el.pillDailyMeta.classList.add('is-hidden');
     el.btnShareInline.classList.add('is-hidden');
     updateBattleHud();
@@ -932,9 +958,9 @@ function updateHUD() {
 
     el.pillDailyMeta.classList.remove('is-hidden');
     if (gameState.dailyCrown) {
-      el.dailyMetaLabel.textContent = '👑 Crown';
+      el.dailyMetaLabel.textContent = 'Crown 2048';
     } else if (gameState.dailyCleared) {
-      el.dailyMetaLabel.textContent = '✓ Cleared';
+      el.dailyMetaLabel.textContent = 'Cleared';
     } else {
       el.dailyMetaLabel.textContent = `Goal ${DAILY_TARGET_TILE}`;
     }
@@ -1008,7 +1034,7 @@ function updateStatusBanner() {
     el.statusBadge.textContent = 'HAMMER';
     el.statusText.textContent =
       gameState.mode === 'battle' || gameState.mode === 'quest'
-        ? 'Tap a Stone/tile to smash, or Frozen tile to melt ice!'
+        ? 'Tap a Stone/tile to smash, or Frozen tile to melt ice.'
         : 'Tap any tile to shatter it off the board.';
     el.btnCancelPowerup.classList.remove('is-hidden');
     return;
@@ -1016,39 +1042,39 @@ function updateStatusBanner() {
 
   if (mergeStreak >= 2) {
     el.streakPill.classList.remove('is-hidden');
-    el.streakPill.textContent =
-      mergeStreak >= 5 ? `⚡ ${mergeStreak}× HOT` : `🔥 ${mergeStreak}× CHAIN`;
+    const icon = renderIcon(mergeStreak >= 5 ? 'bolt' : 'flame', { size: 12 });
+    el.streakPill.innerHTML = `${icon}<span>${mergeStreak}x ${mergeStreak >= 5 ? 'HOT' : 'CHAIN'}</span>`;
     if (mergeStreak >= 4) el.streakPill.classList.add('is-hot');
   }
 
   if (gameState.mode === 'quest' && questRun) {
     el.statusBadge.classList.remove('is-hidden');
     el.statusBadge.textContent = `FLOOR ${questRun.floor}`;
-    el.statusText.textContent = 'Multi-merge or 64+ stuns Boss (+2mv)!';
+    el.statusText.textContent = 'Multi-merge or 64+ stuns Boss (+2mv).';
   } else if (gameState.mode === 'battle') {
     el.statusBadge.classList.remove('is-hidden');
     el.statusBadge.textContent = battle.roomCode ? `ROOM ${battle.roomCode}` : '1v1';
-    el.statusText.textContent = 'Double/64 = ❄️ Freeze • Triple/128 = 🪨 Stone';
+    el.statusText.textContent = 'Double/64: Freeze | Triple/128: Stone';
   } else if (gameState.mode === 'daily') {
     const num = getDailyNumber(gameState.dateKey);
     const dateLabel = formatDailyDate(gameState.dateKey);
     el.statusBadge.classList.remove('is-hidden');
     el.statusBadge.textContent = `#${num}`;
-    const streakPart = dailyMeta.streak > 0 ? ` • 🔥 ${dailyMeta.streak}d streak` : '';
+    const streakPart = dailyMeta.streak > 0 ? ` | ${dailyMeta.streak}d streak` : '';
     el.statusText.textContent = `${dateLabel}${streakPart}`;
   } else {
     el.statusBadge.classList.add('is-hidden');
     const maxTile = getMaxTile(gameState.tiles);
     if (maxTile < 256) {
-      el.statusText.textContent = 'Forge 256 to unlock +1 Undo • Reach 2048.';
+      el.statusText.textContent = 'Forge 256 for +1 Undo. Reach 2048.';
     } else if (maxTile < 512) {
       el.statusText.textContent = 'Forge 512 to unlock +1 Swap.';
     } else if (maxTile < 1024) {
       el.statusText.textContent = 'Forge 1024 to unlock +1 Hammer.';
     } else if (maxTile < 2048) {
-      el.statusText.textContent = 'One step from 2048 — forge it to refill all power-ups!';
+      el.statusText.textContent = 'One step from 2048: forge it to refill all power-ups.';
     } else {
-      el.statusText.textContent = `Endless run • Highest ceramic tile: ${maxTile}`;
+      el.statusText.textContent = `Endless run | Highest forged tile: ${maxTile}`;
     }
   }
 }
@@ -1072,13 +1098,13 @@ function showOverlay(kind, meta = {}) {
     el.boardOverlay.classList.add('is-relic-draft');
     const isCrown = Boolean(meta.crownVictory);
     el.overlayKicker.textContent = isCrown
-      ? '👑 FLOOR 5 DRAGON SLAIN!'
+      ? 'FLOOR 5 DRAGON SLAIN'
       : `FLOOR ${questRun.floor} CLEARED`;
-    el.overlayTitle.textContent = isCrown ? 'Crown Victory! Pick Relic' : 'Choose 1 Relic';
+    el.overlayTitle.textContent = isCrown ? 'Crown Victory: Pick Relic' : 'Choose 1 Relic';
     const rewardLine =
       meta.shardsReward || meta.xpReward
-        ? `+${meta.shardsReward || 0} ✦ Shards • +${meta.xpReward || 0} XP`
-        : 'Pick a passive power for the next Boss!';
+        ? `+${meta.shardsReward || 0} Shards | +${meta.xpReward || 0} XP`
+        : 'Pick a passive power for the next Floor Boss.';
     el.overlaySubtitle.textContent = rewardLine;
 
     const draft = questRun.pendingDraft || [];
@@ -1092,7 +1118,7 @@ function showOverlay(kind, meta = {}) {
         card.type = 'button';
         card.className = 'relic-card';
         card.innerHTML = `
-          <span class="relic-card-icon" aria-hidden="true">${def.icon}</span>
+          <span class="relic-card-icon" aria-hidden="true">${renderIcon(getRelicIconName(choice.id), { size: 20 })}</span>
           <span class="relic-card-body">
             <span class="relic-card-top">
               <span class="relic-card-name">${def.name}</span>
@@ -1120,15 +1146,15 @@ function showOverlay(kind, meta = {}) {
   }
 
   if (kind === 'quest_gameover' && questRun) {
-    el.overlayKicker.textContent = `FLOOR ${questRun.floor} • BOARD LOCKED`;
-    el.overlayTitle.textContent = 'Rescue Your Run!';
+    el.overlayKicker.textContent = `FLOOR ${questRun.floor} | BOARD LOCKED`;
+    el.overlayTitle.textContent = 'Rescue Your Run';
     el.overlaySubtitle.textContent =
-      'You still have power-ups left — use Undo, Swap, or Hammer to stay alive!';
+      'You still have power-ups left. Use Undo, Swap, or Hammer to stay alive.';
     el.overlayStats.classList.remove('is-hidden');
     el.overlayStats.innerHTML = `
       <div class="overlay-stat-box"><strong>F${questRun.floor}</strong><span>Floor</span></div>
       <div class="overlay-stat-box"><strong>${questRun.totalDamage.toLocaleString()}</strong><span>Damage</span></div>
-      <div class="overlay-stat-box"><strong>✦ ${questRun.shardsEarned}</strong><span>Shards</span></div>
+      <div class="overlay-stat-box"><strong>${questRun.shardsEarned}</strong><span>Shards</span></div>
     `;
     el.btnOverlayPrimary.textContent = 'Use Power-Up';
     el.btnOverlaySecondary.textContent = 'End Run & Collect';
@@ -1137,13 +1163,13 @@ function showOverlay(kind, meta = {}) {
 
   if (kind === 'quest_run_summary' && meta.summary) {
     const s = meta.summary;
-    el.overlayKicker.textContent = s.crownCleared ? '👑 QUEST CONQUERED' : 'QUEST RUN COMPLETE';
+    el.overlayKicker.textContent = s.crownCleared ? 'QUEST CONQUERED' : 'QUEST RUN COMPLETE';
     el.overlayTitle.textContent = `Reached Floor ${s.floor}`;
-    el.overlaySubtitle.textContent = `Banked +${s.totalShards} ✦ Shards & +${s.totalXp} XP to cloud! Spend Shards at the Shrine.`;
+    el.overlaySubtitle.textContent = `Banked +${s.totalShards} Shards and +${s.totalXp} XP to cloud. Spend Shards at the Shrine.`;
     el.overlayStats.classList.remove('is-hidden');
     el.overlayStats.innerHTML = `
       <div class="overlay-stat-box"><strong>F${s.floor}</strong><span>Floor</span></div>
-      <div class="overlay-stat-box"><strong>✦ ${s.totalShards}</strong><span>Shards</span></div>
+      <div class="overlay-stat-box"><strong>${s.totalShards}</strong><span>Shards</span></div>
       <div class="overlay-stat-box"><strong>${s.maxTile}</strong><span>Best Tile</span></div>
     `;
     el.btnOverlayPrimary.textContent = 'Upgrade Shrine';
@@ -1154,7 +1180,7 @@ function showOverlay(kind, meta = {}) {
   if (kind === 'battle_countdown') {
     el.overlayKicker.textContent = `VS ${battle.rival.name.toUpperCase()}`;
     el.overlayTitle.textContent = String(meta.count ?? '3');
-    el.overlaySubtitle.textContent = 'Same seed • First to 2048 or highest score in 3:00!';
+    el.overlaySubtitle.textContent = 'Same seed. First to 2048 or highest score in 3:00.';
     el.overlayActions.classList.add('is-hidden');
     return;
   }
@@ -1165,13 +1191,13 @@ function showOverlay(kind, meta = {}) {
     const outcome = meta.outcome || (myScore > rivalScore ? 'win' : myScore < rivalScore ? 'lose' : 'draw');
     el.overlayKicker.textContent = meta.reason || 'MATCH COMPLETE';
     el.overlayTitle.textContent =
-      outcome === 'win' ? 'Victory!' : outcome === 'lose' ? 'Defeat' : 'Draw Match';
+      outcome === 'win' ? 'Victory' : outcome === 'lose' ? 'Defeat' : 'Draw Match';
     el.overlaySubtitle.textContent =
       outcome === 'win'
-        ? `You outplayed ${battle.rival.name}! Sent ${battle.stats.attacksSent} attacks, blocked ${battle.stats.attacksBlocked}.`
+        ? `You outplayed ${battle.rival.name}. Sent ${battle.stats.attacksSent} attacks, blocked ${battle.stats.attacksBlocked}.`
         : outcome === 'lose'
-          ? `${battle.rival.name} took this round. Ready for revenge?`
-          : `Dead even against ${battle.rival.name}!`;
+          ? `${battle.rival.name} took this round. Ready for a rematch?`
+          : `Dead even against ${battle.rival.name}.`;
 
     el.overlayStats.classList.remove('is-hidden');
     el.overlayStats.innerHTML = `
@@ -1196,7 +1222,7 @@ function showOverlay(kind, meta = {}) {
 
   if (kind === 'win') {
     el.overlayKicker.textContent = 'MILESTONE';
-    el.overlayTitle.textContent = '2048 Forged!';
+    el.overlayTitle.textContent = '2048 Forged';
     el.overlaySubtitle.textContent = 'All power-ups recharged (+1 each). Keep pushing for 4096.';
     renderStats();
     el.btnOverlayPrimary.textContent = 'Keep Playing';
@@ -1207,8 +1233,8 @@ function showOverlay(kind, meta = {}) {
   if (kind === 'daily_clear') {
     const num = getDailyNumber(gameState.dateKey);
     el.overlayKicker.textContent = `DAILY #${num} CLEARED`;
-    el.overlayTitle.textContent = '1024 Reached!';
-    el.overlaySubtitle.textContent = `Daily streak: ${dailyMeta.streak} day${dailyMeta.streak === 1 ? '' : 's'}. Keep going for the 2048 Crown!`;
+    el.overlayTitle.textContent = '1024 Reached';
+    el.overlaySubtitle.textContent = `Daily streak: ${dailyMeta.streak} day${dailyMeta.streak === 1 ? '' : 's'}. Keep going for the 2048 Crown.`;
     renderStats();
     el.btnOverlayPrimary.textContent = 'Chase 2048 Crown';
     el.btnOverlaySecondary.textContent = 'Share Result';
@@ -1220,7 +1246,7 @@ function showOverlay(kind, meta = {}) {
   if (kind === 'daily_crown') {
     const num = getDailyNumber(gameState.dateKey);
     el.overlayKicker.textContent = `DAILY #${num} CROWN`;
-    el.overlayTitle.textContent = '2048 Mastered!';
+    el.overlayTitle.textContent = '2048 Mastered';
     el.overlaySubtitle.textContent = 'You conquered today’s seeded puzzle all the way to 2048.';
     renderStats();
     el.btnOverlayPrimary.textContent = 'Share Result';
@@ -1232,7 +1258,7 @@ function showOverlay(kind, meta = {}) {
   el.overlayKicker.textContent = gameState.mode === 'daily' ? 'NO MOVES LEFT' : 'BOARD LOCKED';
   el.overlayTitle.textContent = canRescue ? 'Out of Moves' : 'Game Over';
   el.overlaySubtitle.textContent = canRescue
-    ? 'You still have power-ups left — use Undo, Swap, or Hammer to rescue this run!'
+    ? 'You still have power-ups left. Use Undo, Swap, or Hammer to rescue this run.'
     : 'No adjacent matches remain. Ready for another round?';
   renderStats();
 
@@ -1304,7 +1330,7 @@ function pickQuestRelic(relicId) {
   updateHUD();
 
   const boss = questRun.boss;
-  showToast(`Floor ${questRun.floor}: ${boss.avatar} ${boss.name} (${boss.maxHp} HP)`);
+  showToast(`Floor ${questRun.floor}: ${boss.name} (${boss.maxHp} HP)`);
 
   if (questRun.boardState.gameOver) {
     if (hasAnyPowerUp(gameState)) {
@@ -1445,9 +1471,9 @@ function queueIncomingAttack(attack) {
   const durationMs = 1850;
   const startedAt = performance.now();
   const isStone = attack.type === 'stone';
-  el.incomingText.textContent = isStone
-    ? '⚠️ INCOMING 🪨 STONE — Merge to BLOCK!'
-    : '⚠️ INCOMING ❄️ FREEZE — Merge to BLOCK!';
+  el.incomingText.innerHTML = isStone
+    ? `${renderIcon('stone', { size: 13 })}<span>INCOMING STONE: Merge to BLOCK</span>`
+    : `${renderIcon('frost', { size: 13 })}<span>INCOMING FREEZE: Merge to BLOCK</span>`;
   el.incomingBar.classList.remove('is-hidden');
 
   const animateBar = (now) => {
@@ -1493,9 +1519,9 @@ function landIncomingAttack(attackType) {
     tileElements.set(res.tile.id, node);
     const { x, y } = getTileCenterOnCanvas(res.tile.row, res.tile.col);
     particles.burst(x, y, 4, { count: 16, smash: true });
-    particles.spawnPopup(x, y - 16, '🪨 STONE HIT!', {
-      color: '#FFFDF5',
-      bg: '#524C45',
+    particles.spawnPopup(x, y - 16, 'STONE HIT', {
+      color: '#FAF7F0',
+      bg: '#4B4640',
       size: 13.5,
       rise: 34,
       duration: 850
@@ -1505,9 +1531,9 @@ function landIncomingAttack(attackType) {
     if (node) syncTileDecorations(node, res.tile);
     const { x, y } = getTileCenterOnCanvas(res.tile.row, res.tile.col);
     particles.spawnRing(x, y, 2, { maxRadius: 56, lineWidth: 3 });
-    particles.spawnPopup(x, y - 16, '❄️ FROZEN!', {
-      color: '#E0F2FE',
-      bg: '#0E7490',
+    particles.spawnPopup(x, y - 16, 'FROZEN', {
+      color: '#F0F9FF',
+      bg: '#146682',
       size: 13.5,
       rise: 34,
       duration: 850
@@ -1826,9 +1852,9 @@ function handleSlide(direction) {
       battle.stats.attacksBlocked += 1;
       sound.playAttackBlock(0.05);
       const mid = particles.width / 2;
-      particles.spawnPopup(mid, 46, '🛡️ BLOCKED!', {
-        color: '#FFFDF5',
-        bg: '#2E8B57',
+      particles.spawnPopup(mid, 46, 'BLOCKED', {
+        color: '#FAF7F0',
+        bg: '#226E47',
         size: 15,
         rise: 32,
         duration: 820
@@ -1842,8 +1868,8 @@ function handleSlide(direction) {
         battle.stats.attacksSent += 1;
         sound.playAttackSend(0.09);
         particles.spawnPopup(particles.width / 2, 28, atk.label, {
-          color: '#FFFDF5',
-          bg: atk.type === 'stone' ? '#C64133' : '#0284C7',
+          color: '#FAF7F0',
+          bg: atk.type === 'stone' ? '#B42C24' : '#146682',
           size: 13.5,
           rise: 30,
           duration: 840
@@ -1885,18 +1911,18 @@ function handleSlide(direction) {
         renderTilesFull();
         const mid = particles.width / 2;
         if (qEvents.cleansedIce > 0) {
-          particles.spawnPopup(mid, 56, '🔥 ICE MELTED!', {
-            color: '#FFFDF5',
-            bg: '#D97706',
+          particles.spawnPopup(mid, 56, 'ICE MELTED', {
+            color: '#FAF7F0',
+            bg: '#B83D1B',
             size: 13,
             rise: 26,
             duration: 760
           });
         }
         if (qEvents.cleansedStone > 0) {
-          particles.spawnPopup(mid, 78, '⛏️ STONE SMASHED!', {
-            color: '#FFFDF5',
-            bg: '#524C45',
+          particles.spawnPopup(mid, 78, 'STONE SMASHED', {
+            color: '#FAF7F0',
+            bg: '#4B4640',
             size: 13,
             rise: 26,
             duration: 760
@@ -1908,9 +1934,9 @@ function handleSlide(direction) {
     if (qEvents.bossHazard) {
       if (qEvents.bossHazard.blocked) {
         sound.playAttackBlock(0.06);
-        particles.spawnPopup(particles.width / 2, 48, '🛡️ AEGIS BLOCK!', {
-          color: '#FFFDF5',
-          bg: '#2E8B57',
+        particles.spawnPopup(particles.width / 2, 48, 'AEGIS BLOCK', {
+          color: '#FAF7F0',
+          bg: '#226E47',
           size: 14,
           rise: 30,
           duration: 820
@@ -1927,9 +1953,9 @@ function handleSlide(direction) {
             tileElements.set(hz.tile.id, node);
             const { x, y } = getTileCenterOnCanvas(hz.tile.row, hz.tile.col);
             particles.burst(x, y, 4, { count: 16, smash: true });
-            particles.spawnPopup(x, y - 16, '🪨 BOSS STONE!', {
-              color: '#FFFDF5',
-              bg: '#524C45',
+            particles.spawnPopup(x, y - 16, 'BOSS STONE', {
+              color: '#FAF7F0',
+              bg: '#4B4640',
               size: 13,
               rise: 30,
               duration: 820
@@ -1939,9 +1965,9 @@ function handleSlide(direction) {
             if (node) syncTileDecorations(node, hz.tile);
             const { x, y } = getTileCenterOnCanvas(hz.tile.row, hz.tile.col);
             particles.spawnRing(x, y, 2, { maxRadius: 52, lineWidth: 3 });
-            particles.spawnPopup(x, y - 16, '❄️ BOSS FREEZE!', {
-              color: '#E0F2FE',
-              bg: '#0E7490',
+            particles.spawnPopup(x, y - 16, 'BOSS FREEZE', {
+              color: '#F0F9FF',
+              bg: '#146682',
               size: 13,
               rise: 30,
               duration: 820
@@ -1956,15 +1982,15 @@ function handleSlide(direction) {
         renderTilesFull();
         sound.playMilestone(0);
         triggerHaptic([16, 20, 16]);
-        particles.spawnPopup(particles.width / 2, particles.height / 2, '✨ PHOENIX RESCUE!', {
-          color: '#231D16',
-          bg: '#F5C451',
+        particles.spawnPopup(particles.width / 2, particles.height / 2, 'PHOENIX RESCUE', {
+          color: '#1D1A17',
+          bg: '#DFAA3B',
           size: 16,
           rise: 38,
           duration: 1000
         });
       }, 175);
-      showToast('✨ Phoenix Tile rescued your board!');
+      showToast('Phoenix Tile rescued your board.');
     }
 
     if (qEvents.bossDefeated) {
@@ -2013,14 +2039,14 @@ function handleSlide(direction) {
 
   if (gameState.mode === 'battle') {
     if (result.justWon) {
-      finishBattleMatch('win', '👑 2048 KNOCKOUT');
+      finishBattleMatch('win', '2048 KNOCKOUT');
       return;
     }
     updateHUD();
     if (result.gameOver && !hasAnyPowerUp(gameState)) {
       finishBattleMatch('lose', 'BOARD LOCKED');
     } else if (result.gameOver) {
-      showToast('No moves left — use Undo, Swap, or Hammer to survive!');
+      showToast('No moves left. Use Undo, Swap, or Hammer to survive.');
     }
     return;
   }
@@ -2138,9 +2164,9 @@ function handleTileClick(tileId) {
       const node = tileElements.get(tileId);
       if (node) syncTileDecorations(node, res.unfrozen);
       particles.burst(x, y, 2, { count: 18, smash: true });
-      particles.spawnPopup(x, y - 14, '❄️ ICE BROKEN!', {
-        color: '#E0F2FE',
-        bg: '#0284C7',
+      particles.spawnPopup(x, y - 14, 'ICE BROKEN', {
+        color: '#F0F9FF',
+        bg: '#146682',
         size: 13,
         rise: 30,
         duration: 720
@@ -2302,9 +2328,9 @@ async function shareDailyResult() {
 
   try {
     await navigator.clipboard.writeText(text);
-    showToast('Daily result copied to clipboard!');
+    showToast('Daily result copied to clipboard.');
   } catch {
-    showToast('Share copied — ready to paste!');
+    showToast('Share copied. Ready to paste.');
   }
 }
 
@@ -2315,7 +2341,7 @@ async function shareDailyResult() {
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   localStorage.setItem(STORAGE_KEYS.theme, theme);
-  el.metaThemeColor.setAttribute('content', theme === 'dark' ? '#171513' : '#F6F2EA');
+  el.metaThemeColor.setAttribute('content', theme === 'dark' ? '#141311' : '#F2EDE2');
   el.iconSun.classList.toggle('is-hidden', theme === 'light');
   el.iconMoon.classList.toggle('is-hidden', theme === 'dark');
 }
@@ -2378,7 +2404,7 @@ function initInputs() {
     }
     try {
       await navigator.clipboard.writeText(code);
-      showToast(`Sync Code copied! (${code})`);
+      showToast(`Sync Code copied (${code})`);
     } catch {
       showToast(`Your Sync Code: ${code}`);
     }
@@ -2404,7 +2430,7 @@ function initInputs() {
       } else {
         updateHUD();
       }
-      showToast(`☁ Profile loaded! Welcome back, ${profileStore.profile.nickname}`);
+      showToast(`Profile loaded. Welcome back, ${profileStore.profile.nickname}.`);
     } catch (err) {
       showToast(err?.message || 'Sync Code not found');
     } finally {
@@ -2830,7 +2856,7 @@ function initPWA() {
 }
 
 function promptSwReload() {
-  showToast('New version ready — tap to update', {
+  showToast('New version ready. Tap to update.', {
     duration: 0,
     onClick: () => {
       if (waitingSw) {

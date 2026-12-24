@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>2048 — Tactile Puzzle, Roguelike Quest &amp; 1v1 Battle PWA</title>
-  <meta name="description" content="Play 2048 offline or online: Classic, Daily Challenge, Roguelike Quest with Bosses &amp; Relics, and 1v1 Battle Arena with cloud progression save.">
-  <meta name="theme-color" content="#F6F2EA" id="meta-theme-color">
+  <title>2048: Forge &amp; Slate Puzzle, Roguelike Quest &amp; 1v1 Battle</title>
+  <meta name="description" content="Play 2048 offline or online: Classic, Daily Challenge, Roguelike Quest with Floor Bosses and Relics, and live 1v1 Battle Arena with cloud progression save.">
+  <meta name="theme-color" content="#F2EDE2" id="meta-theme-color">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="2048">
   <meta name="mobile-web-app-capable" content="yes">
 
-  <meta property="og:title" content="2048 — Puzzle, Quest &amp; 1v1 Battle">
-  <meta property="og:description" content="Merge tiles to defeat Floor Bosses, draft Balatro-style Relics, battle friends live 1v1, or conquer the Daily Challenge.">
+  <meta property="og:title" content="2048: Puzzle, Roguelike Quest &amp; 1v1 Battle">
+  <meta property="og:description" content="Merge tiles to defeat Floor Bosses, draft passive Relics, battle friends live 1v1, or conquer the Daily Challenge.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://2048.yoshiafk.dev">
 
@@ -23,7 +23,7 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Chivo+Mono:wght@600;700&family=IBM+Plex+Sans:wght@500;600;700&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="/styles/main.css">
   <script>
@@ -34,7 +34,7 @@
         var theme = saved || (prefersDark ? 'dark' : 'light');
         document.documentElement.setAttribute('data-theme', theme);
         var meta = document.getElementById('meta-theme-color');
-        if (meta) meta.setAttribute('content', theme === 'dark' ? '#171513' : '#F6F2EA');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#141311' : '#F2EDE2');
       } catch (e) {}
     })();
   </script>
@@ -122,7 +122,7 @@
               </div>
             </div>
             <div class="quest-hero-right">
-              <span id="quest-shards-display" class="shards-pill">✦ 0</span>
+              <span id="quest-shards-display" class="shards-pill">0</span>
               <span id="quest-best-floor" class="best-floor-label">Best F0</span>
             </div>
           </div>
@@ -138,7 +138,7 @@
 
           <div class="shrine-header">
             <span class="lobby-label">Permanent Shrine Upgrades</span>
-            <span class="shrine-hint">Saved to cloud ☁</span>
+            <span class="shrine-hint">Cloud saved</span>
           </div>
 
           <div id="shrine-list" class="shrine-list"></div>
@@ -148,8 +148,8 @@
       <!-- Active Quest Boss HUD Strip -->
       <section id="quest-hud" class="quest-hud is-hidden" aria-label="Floor Boss status">
         <div id="boss-row" class="boss-row">
-          <div id="boss-avatar-box" class="boss-avatar-box">
-            <span id="boss-avatar" class="boss-avatar">🟢</span>
+          <div id="boss-avatar-box" class="boss-avatar-box" data-boss="slime">
+            <span id="boss-avatar" class="boss-avatar"></span>
             <span id="boss-floor-tag" class="boss-floor-tag">F1</span>
           </div>
           <div class="boss-info">
@@ -163,7 +163,7 @@
             <div id="quest-relic-strip" class="relic-strip" aria-label="Active relics"></div>
           </div>
           <div class="boss-right">
-            <span id="boss-intent" class="boss-intent">Chill</span>
+            <span id="boss-intent" class="boss-intent">Warm-up</span>
             <button id="btn-quest-camp" class="leave-btn" type="button">Camp</button>
           </div>
         </div>
@@ -173,9 +173,9 @@
       <section id="battle-lobby" class="battle-lobby is-hidden" aria-label="Battle 1v1 Lobby">
         <div class="lobby-card">
           <div class="lobby-head">
-            <span class="lobby-kicker">TETRIS-STYLE 1v1 ARENA</span>
+            <span class="lobby-kicker">HEAD-TO-HEAD 1v1 ARENA</span>
             <h2 class="lobby-title">Battle 2048</h2>
-            <p class="lobby-sub">Chain combos &amp; big merges to fire <strong>Freeze</strong> and <strong>Stone</strong> attacks at your rival. Merge in time to block!</p>
+            <p class="lobby-sub">Chain combos and big merges to fire <strong>Freeze</strong> and <strong>Stone</strong> attacks at your rival. Merge in time to block.</p>
           </div>
 
           <label class="lobby-field">
@@ -242,7 +242,7 @@
         </div>
 
         <div id="incoming-attack-bar" class="incoming-bar is-hidden" role="alert">
-          <span id="incoming-attack-text" class="incoming-text">⚠️ INCOMING ATTACK — Merge to BLOCK!</span>
+          <span id="incoming-attack-text" class="incoming-text">INCOMING ATTACK: Merge to BLOCK</span>
           <div class="incoming-track">
             <div id="incoming-attack-fill" class="incoming-fill"></div>
           </div>
@@ -287,7 +287,7 @@
         <button id="btn-cancel-powerup" class="banner-cancel is-hidden" type="button">Cancel</button>
       </div>
 
-      <!-- 4x4 Tactile Ceramic Board -->
+      <!-- 4x4 Forge Tabletop Board -->
       <section id="board-frame" class="board-frame" aria-label="2048 Game Board">
         <div id="board" class="board" role="application" aria-label="4 by 4 sliding tile board" tabindex="0">
           <div class="grid-wells" aria-hidden="true">
@@ -376,7 +376,7 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
 
-  <!-- Hero Profile & Neon Cloud Save Modal (No Sign-Up Needed!) -->
+  <!-- Hero Profile & Neon Cloud Save Modal (No Sign-Up Needed) -->
   <div id="profile-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
     <div class="modal-sheet">
       <div class="modal-header">
@@ -391,7 +391,7 @@
         <div class="profile-summary-box">
           <div class="profile-summary-top">
             <strong id="modal-rank-title">Lv.1 Novice</strong>
-            <span id="modal-shards-count" class="shards-pill">✦ 0</span>
+            <span id="modal-shards-count" class="shards-pill">0</span>
           </div>
           <div class="xp-track">
             <div id="modal-xp-fill" class="xp-fill" style="width: 0%"></div>
@@ -419,7 +419,7 @@
             <code id="modal-sync-code" class="sync-code-value">••••-••••</code>
             <button id="btn-copy-sync-code" class="action-pill" type="button">Copy</button>
           </div>
-          <p class="sync-hint">Progress auto-saves to cloud. Paste your Sync Code on another device to carry your Hero, Upgrades &amp; active Quest run over:</p>
+          <p class="sync-hint">Progress auto-saves to cloud. Paste your Sync Code on another device to carry your Hero, Upgrades, and active Quest run over:</p>
           <div class="join-row">
             <input id="link-sync-input" class="lobby-input code-input" type="text" maxlength="9" placeholder="XXXX-XXXX" autocomplete="off" autocapitalize="characters">
             <button id="btn-link-sync" class="action-pill action-pill-accent" type="button">Load</button>
@@ -445,20 +445,20 @@
 
         <div class="rule-list">
           <div class="rule-item">
-            <div class="rule-tag">Quest Roguelike RPG</div>
-            <p>Every merge attacks the Floor Boss! Multi-merges and <code>64+</code> joins deal bonus damage and <strong>Stun</strong> the boss (+2 moves). Beat each boss to draft <strong>1 of 3 Relics</strong> and earn <strong>Shards (✦)</strong> for permanent Shrine upgrades.</p>
+            <div class="rule-tag">Quest Roguelike</div>
+            <p>Every merge attacks the Floor Boss. Multi-merges and <code>64+</code> joins deal bonus damage and <strong>Stun</strong> the boss (+2 moves). Beat each boss to draft <strong>1 of 3 Relics</strong> and earn <strong>Shards</strong> for permanent Shrine upgrades.</p>
           </div>
           <div class="rule-item">
             <div class="rule-tag">Undo (Z) &middot; Swap (X) &middot; Hammer (C)</div>
-            <p><strong>Undo</strong> reverts your last move. <strong>Swap</strong> trades two tiles. <strong>Hammer</strong> smashes tiles/Stones and melts ❄️ Ice without destroying your tile.</p>
+            <p><strong>Undo</strong> reverts your last move. <strong>Swap</strong> trades two tiles. <strong>Hammer</strong> smashes tiles or Stones and melts Frozen ice without destroying your tile.</p>
           </div>
           <div class="rule-item">
             <div class="rule-tag">Battle 1v1 &amp; Daily Challenge</div>
-            <p>Fight an AI Rival or friend room with Freeze &amp; Stone combo attacks, or play today&rsquo;s shared Daily Challenge seed.</p>
+            <p>Fight an AI Rival or friend room with Freeze and Stone combo attacks, or play today&rsquo;s shared Daily Challenge seed.</p>
           </div>
         </div>
 
-        <p class="modal-footnote"><strong>Cloud Save:</strong> All XP, Shards, Shrine Upgrades, and mid-run Quest progress auto-save to Neon Postgres — no account needed.</p>
+        <p class="modal-footnote"><strong>Cloud Save:</strong> All XP, Shards, Shrine Upgrades, and mid-run Quest progress auto-save to Neon Postgres with no account required.</p>
       </div>
     </div>
   </div>

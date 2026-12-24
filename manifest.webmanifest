@@ -1,14 +1,14 @@
 {
-  "name": "2048 — Tactile Puzzle",
+  "name": "2048: Forge & Slate",
   "short_name": "2048",
-  "description": "Play 2048 offline or online: Classic, Daily Challenge, Quest Roguelike RPG with Bosses & Relics, and 1v1 Battle Arena.",
+  "description": "Play 2048 offline or online: Classic, Daily Challenge, Quest Roguelike RPG with Bosses and Relics, and 1v1 Battle Arena.",
   "id": "/",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F6F2EA",
-  "theme_color": "#F6F2EA",
+  "background_color": "#F2EDE2",
+  "theme_color": "#F2EDE2",
   "categories": ["games", "puzzle"],
   "icons": [
     {

@@ -149,7 +149,7 @@ export const RELIC_CATALOG = [
     id: 'shard_magnet',
     icon: '💎',
     name: 'Shard Magnet',
-    desc: 'Earn +40% Shards (✦) from every Boss (+80% at Lv 2).'
+    desc: 'Earn +40% Shards from every Boss (+80% at Lv 2).'
   },
   {
     id: 'time_loop',
@@ -351,7 +351,7 @@ export function computeQuestDamage(run, slideResult, streak = 1, upgrades = {}) 
   const sparkLv = getRelicLevel(run, 'chain_spark');
   if (sparkLv > 0 && mergeCount >= 2) {
     mult *= sparkLv >= 2 ? 1.9 : 1.5;
-    notes.push('⚡ SPARK');
+    notes.push('SPARK');
   }
 
   // Relic: Corner King (2x crit on corner merge!)
@@ -359,7 +359,7 @@ export function computeQuestDamage(run, slideResult, streak = 1, upgrades = {}) 
   if (cornerLv > 0 && slideResult.merges.some((m) => isCornerCell(m.row, m.col))) {
     mult *= cornerLv >= 2 ? 2.5 : 2.0;
     isCrit = true;
-    notes.push('🧲 CORNER CRIT!');
+    notes.push('CORNER CRIT!');
   }
 
   if (mergeCount >= 3 || slideResult.highestMerged >= 128) {
@@ -495,7 +495,7 @@ export function resolveQuestTurn(run, slideResult, streak = 1, upgrades = {}) {
   if (run.boss.ability && run.boss.cooldown > 0) {
     if (dmgInfo.isStun) {
       run.boss.movesUntilCast = Math.min(run.boss.cooldown + 2, run.boss.movesUntilCast + 2);
-      events.notes.push('💫 STUN +2');
+      events.notes.push('STUN +2');
     } else {
       run.boss.movesUntilCast -= 1;
       if (run.boss.movesUntilCast <= 0) {

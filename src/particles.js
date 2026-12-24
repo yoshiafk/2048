@@ -5,26 +5,26 @@
  */
 
 const TILE_PALETTE = {
-  2: '#FAF7F2',
-  4: '#F2E6CF',
-  8: '#EFB074',
-  16: '#E78152',
-  32: '#DF5B43',
-  64: '#CB3E31',
-  128: '#E8C057',
-  256: '#E0AC34',
-  512: '#D6941F',
-  1024: '#C67C14',
-  2048: '#F5C451',
-  4096: '#FFE484'
+  2: '#FAF7F0',
+  4: '#ECE0C8',
+  8: '#DC8C52',
+  16: '#BF4E22',
+  32: '#B43B24',
+  64: '#8E241B',
+  128: '#DFB44B',
+  256: '#D49C2A',
+  512: '#C08217',
+  1024: '#9E630D',
+  2048: '#DFAA3B',
+  4096: '#F0C45A'
 };
 
 const TIER_CALLOUTS = {
-  128: 'NICE!',
-  256: 'SWEET!',
-  512: 'BLAZING!',
-  1024: '★ 1024 ★',
-  2048: '👑 2048!'
+  128: 'FORGED 128',
+  256: 'TEMPERED 256',
+  512: 'BLAZING 512',
+  1024: 'CROWN 1024',
+  2048: '2048 FORGED!'
 };
 
 export class ParticleSystem {
@@ -239,13 +239,13 @@ export class ParticleSystem {
       cy /= count;
 
       const comboLabel =
-        count >= 5 ? `MEGA ×${count}!` :
-        count === 4 ? 'QUADRA ×4!' :
-        count === 3 ? 'TRIPLE ×3!' : 'DOUBLE ×2!';
+        count >= 5 ? `MEGA x${count}` :
+        count === 4 ? 'QUADRA x4' :
+        count === 3 ? 'TRIPLE x3' : 'DOUBLE x2';
 
       this.spawnPopup(cx, cy - 22, comboLabel, {
-        color: '#FFFDF5',
-        bg: count >= 3 ? '#C64133' : '#C46A34',
+        color: '#FAF7F0',
+        bg: count >= 3 ? '#B42C24' : '#B83D1B',
         size: count >= 3 ? 15 : 13.5,
         rise: 40,
         duration: 860
@@ -253,12 +253,12 @@ export class ParticleSystem {
     }
 
     // 3. Milestone tier callout (128, 256, 512, 1024, 2048)
-    const tierCallout = TIER_CALLOUTS[highestValue] || (highestValue >= 4096 ? `👑 ${highestValue}!` : null);
+    const tierCallout = TIER_CALLOUTS[highestValue] || (highestValue >= 4096 ? `FORGED ${highestValue}` : null);
     if (tierCallout) {
       const hero = mergePoints.find((p) => p.value === highestValue) || mergePoints[0];
       this.spawnPopup(hero.x, hero.y - 34, tierCallout, {
-        color: '#231D16',
-        bg: '#F5C451',
+        color: '#1D1A17',
+        bg: '#DFAA3B',
         size: highestValue >= 1024 ? 17 : 14.5,
         rise: 46,
         duration: 1000
@@ -266,9 +266,9 @@ export class ParticleSystem {
     } else if (streak >= 3 && count === 1) {
       // Show chain callout on sustained streaks
       const pt = mergePoints[0];
-      this.spawnPopup(pt.x, pt.y - 30, `🔥 ${streak}× CHAIN`, {
-        color: '#FFFDF5',
-        bg: '#B85A26',
+      this.spawnPopup(pt.x, pt.y - 30, `${streak}x CHAIN`, {
+        color: '#FAF7F0',
+        bg: '#B83D1B',
         size: 13,
         rise: 36,
         duration: 760
@@ -290,22 +290,22 @@ export class ParticleSystem {
   }
 
   /**
-   * Fires glowing 8-bit energy beams from merged tiles straight up toward the Quest Boss HP bar!
+   * Fires 8-bit energy beams from merged tiles up toward the Quest Boss HP bar.
    */
   fireBossBeams(mergePoints, { damage = 0, isCrit = false } = {}) {
     if (this.isReducedMotion() || !mergePoints.length || damage <= 0) return;
 
     const target = { x: this.width / 2, y: 4 };
-    const color = isCrit ? '#F5C451' : '#EF7D4A';
+    const color = isCrit ? '#DFAA3B' : '#E05D34';
 
     for (const pt of mergePoints) {
       this.spawnEnergyArc(pt, target, color);
     }
 
-    const label = isCrit ? `💥 CRIT -${damage}` : `⚔ -${damage}`;
+    const label = isCrit ? `CRIT -${damage}` : `HIT -${damage}`;
     this.spawnPopup(this.width / 2, 24, label, {
-      color: '#FFFDF5',
-      bg: isCrit ? '#C64133' : '#B85A26',
+      color: '#FAF7F0',
+      bg: isCrit ? '#B42C24' : '#B83D1B',
       size: isCrit ? 15 : 13.5,
       rise: 22,
       duration: 780

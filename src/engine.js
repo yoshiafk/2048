@@ -535,7 +535,7 @@ export function computeBattleAttack(slideResult, streak = 1) {
     streak >= 5 ||
     slideResult.highestMerged >= 128
   ) {
-    return { type: 'stone', label: '🪨 STONE SENT!' };
+    return { type: 'stone', label: 'STONE SENT' };
   }
 
   if (
@@ -543,7 +543,7 @@ export function computeBattleAttack(slideResult, streak = 1) {
     streak >= 3 ||
     slideResult.highestMerged >= 64
   ) {
-    return { type: 'freeze', label: '❄️ FREEZE SENT!' };
+    return { type: 'freeze', label: 'FREEZE SENT' };
   }
 
   return null;
