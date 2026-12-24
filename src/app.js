@@ -101,6 +101,8 @@ const el = {
   profileLevelLabel: document.getElementById('profile-level-label'),
 
   btnInstall: document.getElementById('btn-install'),
+  btnVault: document.getElementById('btn-vault'),
+  vaultBadgeDot: document.getElementById('vault-badge-dot'),
   btnSound: document.getElementById('btn-sound'),
   iconSoundOn: document.getElementById('icon-sound-on'),
   iconSoundOff: document.getElementById('icon-sound-off'),
@@ -1135,6 +1137,9 @@ function renderVaultUI(p = profileStore.profile) {
   ).length;
   if (el.vaultGiftsCount) {
     el.vaultGiftsCount.textContent = String(unlockedCount);
+  }
+  if (el.vaultBadgeDot) {
+    el.vaultBadgeDot.classList.toggle('is-hidden', unlockedCount <= 0);
   }
 
   // Board Skins
@@ -3530,14 +3535,18 @@ function initInputs() {
       loadHallOfFame();
     }
   };
-  const openProfileModal = () => {
+  const openProfileModal = (targetTab = null) => {
+    if (targetTab) vaultTab = targetTab;
     renderProfileUI();
     if (vaultTab === 'hall') loadHallOfFame();
     el.profileModal.classList.remove('is-hidden');
   };
   const closeProfileModal = () => el.profileModal.classList.add('is-hidden');
 
-  el.btnProfile.addEventListener('click', openProfileModal);
+  el.btnProfile.addEventListener('click', () => openProfileModal('hero'));
+  if (el.btnVault) {
+    el.btnVault.addEventListener('click', () => openProfileModal('gifts'));
+  }
   el.btnCloseProfile.addEventListener('click', closeProfileModal);
   el.profileModal.addEventListener('click', (e) => {
     if (e.target === el.profileModal) closeProfileModal();

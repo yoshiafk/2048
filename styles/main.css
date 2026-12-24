@@ -3194,6 +3194,21 @@ input:focus-visible {
 /* ==========================================================================
    Hero Vault (Gifts, Sound Packs, Titles, Trophy Wall & Hall of Fame)
    ========================================================================== */
+.icon-btn-vault {
+  position: relative;
+}
+
+.vault-badge-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent-brass-fill);
+  box-shadow: 0 0 0 1.5px var(--bg-surface);
+}
+
 .modal-sheet-vault {
   max-height: min(86dvh, 660px);
   display: flex;

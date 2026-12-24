@@ -32,22 +32,22 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 function loadSvgImage(svgMarkup) {
   return new Promise((resolve) => {
     try {
-      const normalized = svgMarkup.replace(
-        '<svg ',
-        '<svg xmlns="http://www.w3.org/2000/svg" '
-      );
-      const blob = new Blob([normalized], { type: 'image/svg+xml;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+      let normalized = String(svgMarkup || '').trim();
+      // Only add xmlns if missing — duplicate xmlns causes XML parse errors in Safari/Chrome
+      if (!/xmlns=/.test(normalized)) {
+        normalized = normalized.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
+      }
+      // Ensure explicit high-res raster size for crisp iOS Safari drawImage scaling
+      normalized = normalized
+        .replace(/width="[^"]*"/, 'width="256"')
+        .replace(/height="[^"]*"/, 'height="256"');
+
+      const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(normalized)}`;
       const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(url);
-        resolve(img);
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        resolve(null);
-      };
-      img.src = url;
+      img.decoding = 'async';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
     } catch {
       resolve(null);
     }
