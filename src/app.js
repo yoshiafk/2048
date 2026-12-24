@@ -1078,6 +1078,11 @@ function finishBattleMatch(outcome, reason) {
 }
 
 function beginBattleMatch({ kind, seed, rivalName, roomCode = null, transportLabel = 'AI' }) {
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
+  window.scrollTo(0, 0);
+
   clearPendingAttack();
   clearInterval(battle.clockTimer);
   battle.countdownTimers.forEach((t) => clearTimeout(t));
@@ -1938,6 +1943,34 @@ function initInputs() {
   el.board.addEventListener('pointercancel', () => {
     pointerStart = null;
   });
+
+  // Prevent accidental pinch-zoom and double-tap zoom while playing on mobile
+  const preventZoom = (e) => e.preventDefault();
+  document.addEventListener('gesturestart', preventZoom, { passive: false });
+  document.addEventListener('gesturechange', preventZoom, { passive: false });
+  document.addEventListener('gestureend', preventZoom, { passive: false });
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length > 1) e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  let lastTapAt = 0;
+  document.addEventListener(
+    'touchend',
+    (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const now = Date.now();
+      if (now - lastTapAt < 300) {
+        e.preventDefault();
+      }
+      lastTapAt = now;
+    },
+    { passive: false }
+  );
 
   // Persistent iOS Safari & Chrome audio unlock across touch, click, keyboard, and app resume
   const unlockAudio = () => sound.unlock();

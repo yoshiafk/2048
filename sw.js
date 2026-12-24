@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yoshiafk-2048-v4';
+const CACHE_NAME = 'yoshiafk-2048-v5';
 
 const PRECACHE_ASSETS = [
   '/',
