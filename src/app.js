@@ -39,6 +39,10 @@ import {
   renderIcon
 } from './icons.js';
 import {
+  getBossActionLabel,
+  renderMonsterPortrait
+} from './monsters.js';
+import {
   ASCENSION_TIERS,
   BASE_SHRINE_MAX,
   computeRunEndBonus,
@@ -68,6 +72,8 @@ const STORAGE_KEYS = {
 // DOM References
 const el = {
   appShell: document.querySelector('.app-shell'),
+  stageMain: document.querySelector('.stage-main'),
+  combatFxLayer: document.getElementById('combat-fx-layer'),
   modeClassicBtn: document.getElementById('mode-classic-btn'),
   modeDailyBtn: document.getElementById('mode-daily-btn'),
   modeQuestBtn: document.getElementById('mode-quest-btn'),
@@ -109,11 +115,14 @@ const el = {
   bossRow: document.getElementById('boss-row'),
   bossAvatarBox: document.getElementById('boss-avatar-box'),
   bossAvatar: document.getElementById('boss-avatar'),
+  bossHitPopups: document.getElementById('boss-hit-popups'),
   bossFloorTag: document.getElementById('boss-floor-tag'),
   bossName: document.getElementById('boss-name'),
   bossPhaseTag: document.getElementById('boss-phase-tag'),
   bossArmorTag: document.getElementById('boss-armor-tag'),
+  bossRunShards: document.getElementById('boss-run-shards'),
   bossHpText: document.getElementById('boss-hp-text'),
+  bossHpTrail: document.getElementById('boss-hp-trail'),
   bossHpFill: document.getElementById('boss-hp-fill'),
   questRelicStrip: document.getElementById('quest-relic-strip'),
   bossIntent: document.getElementById('boss-intent'),
@@ -986,31 +995,140 @@ function renderProfileUI() {
   }
 }
 
-function triggerBossHitAnim(isCrit = false) {
+let lastRenderedBossKey = '';
+
+function getCellCenterInStage(row, col) {
+  if (!el.stageMain || !el.tileLayer) return null;
+  const stageRect = el.stageMain.getBoundingClientRect();
+  const layerRect = el.tileLayer.getBoundingClientRect();
+  if (!layerRect.width) return null;
+  const { x, y } = getTilePosition(row, col);
+  return {
+    x: layerRect.left - stageRect.left + x + boardMetrics.cellSize / 2,
+    y: layerRect.top - stageRect.top + y + boardMetrics.cellSize / 2
+  };
+}
+
+function getBossCenterInStage() {
+  if (!el.stageMain || !el.bossAvatarBox) return null;
+  const stageRect = el.stageMain.getBoundingClientRect();
+  const bossRect = el.bossAvatarBox.getBoundingClientRect();
+  if (!bossRect.width) return null;
+  return {
+    x: bossRect.left - stageRect.left + bossRect.width / 2,
+    y: bossRect.top - stageRect.top + bossRect.height / 2
+  };
+}
+
+function launchCombatBoltsToBoss(merges, { isCrit = false } = {}) {
+  if (!el.combatFxLayer || !merges?.length) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const target = getBossCenterInStage();
+  if (!target) return;
+
+  for (const m of merges.slice(0, 4)) {
+    const start = getCellCenterInStage(m.row, m.col);
+    if (!start) continue;
+    const bolt = document.createElement('div');
+    bolt.className = `combat-bolt${isCrit ? ' is-crit' : ''}`;
+    bolt.style.setProperty('--sx', `${start.x.toFixed(1)}px`);
+    bolt.style.setProperty('--sy', `${start.y.toFixed(1)}px`);
+    bolt.style.setProperty('--tx', `${target.x.toFixed(1)}px`);
+    bolt.style.setProperty('--ty', `${target.y.toFixed(1)}px`);
+    el.combatFxLayer.appendChild(bolt);
+    setTimeout(() => bolt.remove(), 220);
+  }
+}
+
+function launchBossStrikeBoltToTile(row, col, type = 'freeze') {
+  if (!el.combatFxLayer) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const start = getBossCenterInStage();
+  const target = getCellCenterInStage(row, col);
+  if (!start || !target) return;
+
+  const bolt = document.createElement('div');
+  bolt.className = 'combat-bolt is-boss-strike';
+  bolt.dataset.type = type;
+  bolt.style.setProperty('--sx', `${start.x.toFixed(1)}px`);
+  bolt.style.setProperty('--sy', `${start.y.toFixed(1)}px`);
+  bolt.style.setProperty('--tx', `${target.x.toFixed(1)}px`);
+  bolt.style.setProperty('--ty', `${target.y.toFixed(1)}px`);
+  el.combatFxLayer.appendChild(bolt);
+  setTimeout(() => bolt.remove(), 260);
+}
+
+function spawnBossDamageFloat(damage, { isCrit = false, customLabel = null } = {}) {
+  if (!el.bossHitPopups) return;
+  const tag = document.createElement('span');
+  tag.className = `boss-dmg-float${isCrit ? ' is-crit' : ''}`;
+  tag.textContent = customLabel || (isCrit ? `CRIT -${damage}!` : `-${damage}`);
+  el.bossHitPopups.appendChild(tag);
+  setTimeout(() => tag.remove(), 800);
+}
+
+function triggerBossHitAnim(isCrit = false, damage = 0) {
   if (!el.bossRow) return;
   el.bossRow.classList.remove('is-hit', 'is-crit');
   void el.bossRow.offsetWidth;
   const cls = isCrit ? 'is-crit' : 'is-hit';
   el.bossRow.classList.add(cls);
-  setTimeout(() => el.bossRow.classList.remove(cls), isCrit ? 280 : 230);
+  if (damage > 0) {
+    spawnBossDamageFloat(damage, { isCrit });
+  }
+  setTimeout(() => el.bossRow.classList.remove(cls), isCrit ? 290 : 230);
+}
+
+function triggerBossAttackLunge() {
+  if (!el.bossRow) return;
+  el.bossRow.classList.remove('is-attacking');
+  void el.bossRow.offsetWidth;
+  el.bossRow.classList.add('is-attacking');
+  setTimeout(() => el.bossRow.classList.remove('is-attacking'), 300);
+}
+
+function triggerBossStunReact() {
+  if (!el.bossRow) return;
+  el.bossRow.classList.remove('is-stunned-react');
+  void el.bossRow.offsetWidth;
+  el.bossRow.classList.add('is-stunned-react');
+  setTimeout(() => el.bossRow.classList.remove('is-stunned-react'), 460);
 }
 
 function updateQuestHud() {
   if (activeMode !== 'quest' || questPhase !== 'playing' || !questRun) return;
   const { boss, floor, relics, ascensionTier } = questRun;
-  if (el.bossAvatarBox) {
-    el.bossAvatarBox.dataset.boss = boss.archetype || getBossSemanticKey(floor);
+  const bossKey = boss.archetype || getBossSemanticKey(floor);
+  const isPhase2 = (boss.phase || 1) >= 2;
+  const armorCount = boss.armor || 0;
+  const isCharging = boss.ability && boss.cooldown > 0 && (boss.movesUntilCast <= 1 || Boolean(questRun.telegraph));
+
+  if (el.bossRow) {
+    el.bossRow.dataset.boss = bossKey;
+    el.bossRow.classList.toggle('is-phase2', isPhase2);
+    el.bossRow.classList.toggle('is-charging', Boolean(isCharging));
+    if (boss.hp > 0) {
+      el.bossRow.classList.remove('is-defeated');
+    }
   }
-  el.bossAvatar.innerHTML = renderIcon(getBossIconName(floor), { size: 24 });
+  if (el.bossAvatarBox) {
+    el.bossAvatarBox.dataset.boss = bossKey;
+  }
+
+  const renderKey = `${floor}:${bossKey}:${isPhase2 ? 2 : 1}:${armorCount > 0 ? 1 : 0}`;
+  if (renderKey !== lastRenderedBossKey || !el.bossAvatar.innerHTML) {
+    lastRenderedBossKey = renderKey;
+    el.bossAvatar.innerHTML = renderMonsterPortrait(boss);
+  }
+
   el.bossFloorTag.textContent = ascensionTier > 0 ? `F${floor}·T${ascensionTier}` : `F${floor}`;
   el.bossName.textContent = boss.name;
   el.bossHpText.textContent = `${boss.hp.toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
 
-  const isPhase2 = (boss.phase || 1) >= 2;
-  const armorCount = boss.armor || 0;
-  if (el.bossRow) {
-    el.bossRow.classList.toggle('is-phase2', isPhase2);
+  if (el.bossRunShards) {
+    el.bossRunShards.innerHTML = `${renderIcon('shard', { size: 11 })}<span>${questRun.shardsEarned}</span>`;
   }
+
   if (el.bossPhaseTag) {
     el.bossPhaseTag.classList.toggle('is-hidden', !isPhase2);
     el.bossPhaseTag.textContent = 'P2';
@@ -1024,6 +1142,9 @@ function updateQuestHud() {
 
   const hpPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
   el.bossHpFill.style.width = `${hpPct.toFixed(1)}%`;
+  if (el.bossHpTrail) {
+    el.bossHpTrail.style.width = `${hpPct.toFixed(1)}%`;
+  }
   el.bossHpFill.classList.toggle('is-armored', armorCount > 0);
   el.bossHpFill.classList.toggle('is-phase2', isPhase2 && armorCount <= 0);
 
@@ -1039,9 +1160,9 @@ function updateQuestHud() {
       teleType === 'slime' ? 'boss_slime' :
       teleType === 'alternate' ? ((boss.castCount + 1) % 2 === 1 ? 'frost' : 'stone') :
       'frost';
-    const countLabel = questRun.telegraph ? 'NEXT!' : `${boss.movesUntilCast}mv`;
-    el.bossIntent.innerHTML = `${renderIcon(iconName, { size: 12 })}<span>${countLabel}</span>`;
-    if (boss.movesUntilCast <= 1 || questRun.telegraph) {
+    const actionLabel = getBossActionLabel(boss, questRun.telegraph);
+    el.bossIntent.innerHTML = `${renderIcon(iconName, { size: 11 })}<span>${actionLabel}</span>`;
+    if (isCharging) {
       el.bossIntent.classList.add('is-danger');
     } else if (boss.movesUntilCast > boss.cooldown) {
       el.bossIntent.classList.add('is-stunned');
@@ -1049,12 +1170,7 @@ function updateQuestHud() {
   }
 
   el.questRelicStrip.innerHTML = '';
-  if (!relics || relics.length === 0) {
-    const empty = document.createElement('span');
-    empty.className = 'relic-chip-empty';
-    empty.textContent = 'Merge on 2x Weakpoint for Crit';
-    el.questRelicStrip.appendChild(empty);
-  } else {
+  if (relics && relics.length > 0) {
     for (const r of relics) {
       const def = getRelicDef(r.id);
       if (!def) continue;
@@ -1086,8 +1202,8 @@ function updateStageVisibility() {
   el.questLobby.classList.toggle('is-hidden', !inQuestCamp);
   el.questHud.classList.toggle('is-hidden', !inActiveQuest);
 
-  // Hide board & HUD when inside Battle Lobby or Quest Camp
-  el.hudBar.classList.toggle('is-hidden', inLobby);
+  // Hide score HUD bar in lobbies AND active Quest (where Boss Arena carries Shards & Combat HP)
+  el.hudBar.classList.toggle('is-hidden', inLobby || inActiveQuest);
   el.statusBanner.classList.toggle('is-hidden', inLobby);
   el.boardFrame.classList.toggle('is-hidden', inLobby);
   el.powerupDock.classList.toggle('is-hidden', inLobby);
@@ -2193,15 +2309,23 @@ function handleSlide(direction) {
     const qEvents = resolveQuestTurn(questRun, result, mergeStreak, profileStore.profile.upgrades);
 
     if (qEvents.damage > 0) {
-      popScoreDelta(qEvents.damage);
       const mergesSnapshot = result.merges;
+      const dmgVal = qEvents.damage;
+      const isCritVal = qEvents.isCrit;
+
+      // Immediately launch cross-board Forge bolts from merged tiles straight into the Monster!
       scheduleCleanup(() => {
         const pts = mergesSnapshot.map((m) => {
           const { x, y } = getTileCenterOnCanvas(m.row, m.col);
           return { x, y, value: m.value };
         });
-        particles.fireBossBeams(pts, { damage: qEvents.damage, isCrit: qEvents.isCrit });
-        triggerBossHitAnim(qEvents.isCrit);
+        particles.fireBossBeams(pts, { damage: dmgVal, isCrit: isCritVal });
+        launchCombatBoltsToBoss(mergesSnapshot, { isCrit: isCritVal });
+      }, 75);
+
+      // Monster reacts on bolt impact (~165ms) with recoil, white hit-flash, and floating -DMG!
+      scheduleCleanup(() => {
+        triggerBossHitAnim(isCritVal, dmgVal);
 
         const mid = particles.width / 2;
         if (qEvents.weakpointHit) {
@@ -2231,7 +2355,7 @@ function handleSlide(direction) {
           });
           triggerBoardJuice(4, 256, true);
         }
-      }, 95);
+      }, 165);
 
       if (qEvents.armorShattered) {
         sound.playArmorShatter(0.08);
@@ -2244,6 +2368,8 @@ function handleSlide(direction) {
 
     if (qEvents.interrupted) {
       sound.playInterrupt(0.06);
+      triggerBossStunReact();
+      spawnBossDamageFloat(0, { isCrit: true, customLabel: 'INTERRUPTED!' });
       scheduleCleanup(() => {
         particles.spawnPopup(particles.width / 2, 34, 'INTERRUPTED!', {
           color: '#141311',
@@ -2253,6 +2379,8 @@ function handleSlide(direction) {
           duration: 840
         });
       }, 115);
+    } else if (qEvents.isStun && !qEvents.bossDefeated && questRun.boss.ability) {
+      triggerBossStunReact();
     }
 
     if (qEvents.phase2Triggered) {
@@ -2261,6 +2389,7 @@ function handleSlide(direction) {
       showToast(`Phase 2: ${qEvents.phase2Name}!`, { duration: 2400 });
       scheduleCleanup(() => {
         triggerBoardJuice(3, 128, true);
+        spawnBossDamageFloat(0, { isCrit: false, customLabel: `PHASE 2!` });
         particles.spawnPopup(particles.width / 2, particles.height * 0.36, `PHASE 2: ${qEvents.phase2Name}`, {
           color: '#FFFFFF',
           bg: '#B42C24',
@@ -2298,6 +2427,7 @@ function handleSlide(direction) {
 
     if (qEvents.bossHazard) {
       if (qEvents.bossHazard.blocked) {
+        triggerBossAttackLunge();
         sound.playAttackBlock(0.06);
         particles.spawnPopup(particles.width / 2, 48, 'AEGIS BLOCK', {
           color: '#FAF7F0',
@@ -2307,6 +2437,7 @@ function handleSlide(direction) {
           duration: 820
         });
       } else if (qEvents.bossHazard.dodged) {
+        triggerBossAttackLunge();
         sound.playInterrupt(0.05);
         particles.spawnPopup(particles.width / 2, 48, 'DODGED!', {
           color: '#FAF7F0',
@@ -2317,6 +2448,12 @@ function handleSlide(direction) {
         });
       } else if (Array.isArray(qEvents.bossHazard.strikes) && qEvents.bossHazard.strikes.length > 0) {
         const strikes = qEvents.bossHazard.strikes;
+        triggerBossAttackLunge();
+        for (const st of strikes) {
+          if (st.tile) {
+            launchBossStrikeBoltToTile(st.tile.row, st.tile.col, st.type);
+          }
+        }
         scheduleCleanup(() => {
           sound.playAttackHit(0);
           triggerHaptic([20, 18, 20]);
@@ -2386,7 +2523,7 @@ function handleSlide(direction) {
           if (needsFullSync) {
             renderTilesFull();
           }
-        }, 160);
+        }, 185);
       }
     }
 
@@ -2411,6 +2548,8 @@ function handleSlide(direction) {
     }
 
     if (qEvents.bossDefeated) {
+      if (el.bossRow) el.bossRow.classList.add('is-defeated');
+      spawnBossDamageFloat(0, { isCrit: true, customLabel: 'DEFEATED!' });
       sound.playBossDefeat(0.1);
       triggerHaptic([16, 20, 24]);
       profileStore.grantShards(qEvents.shardsReward);
@@ -2428,7 +2567,7 @@ function handleSlide(direction) {
           shardsReward: qEvents.shardsReward,
           xpReward: qEvents.xpReward
         });
-      }, 320);
+      }, 360);
       return;
     }
 

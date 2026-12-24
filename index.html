@@ -161,13 +161,15 @@
         </div>
       </section>
 
-      <!-- Active Quest Boss HUD Strip -->
-      <section id="quest-hud" class="quest-hud is-hidden" aria-label="Floor Boss status">
-        <div id="boss-row" class="boss-row">
-          <div id="boss-avatar-box" class="boss-avatar-box" data-boss="slime">
-            <span id="boss-avatar" class="boss-avatar"></span>
+      <!-- Active Quest Boss Battle Arena -->
+      <section id="quest-hud" class="quest-hud is-hidden" aria-label="Floor Boss Battle Arena">
+        <div id="boss-row" class="boss-stage" data-boss="slime">
+          <div id="boss-avatar-box" class="boss-pedestal" data-boss="slime">
+            <div id="boss-avatar" class="boss-sprite-wrap"></div>
             <span id="boss-floor-tag" class="boss-floor-tag">F1</span>
+            <div id="boss-hit-popups" class="boss-hit-popups" aria-hidden="true"></div>
           </div>
+
           <div class="boss-info">
             <div class="boss-top-row">
               <div class="boss-name-wrap">
@@ -175,17 +177,25 @@
                 <span id="boss-phase-tag" class="boss-phase-tag is-hidden">P2</span>
                 <span id="boss-armor-tag" class="boss-armor-tag is-hidden"></span>
               </div>
+              <div class="boss-top-actions">
+                <span id="boss-run-shards" class="boss-shards-mini">0 sh</span>
+                <button id="btn-quest-camp" class="leave-btn" type="button">Camp</button>
+              </div>
+            </div>
+
+            <div class="boss-hp-wrap">
+              <div class="boss-hp-track">
+                <div id="boss-hp-trail" class="boss-hp-trail" style="width: 100%"></div>
+                <div id="boss-hp-fill" class="boss-hp-fill" style="width: 100%"></div>
+                <div class="boss-hp-notch" aria-hidden="true"></div>
+              </div>
               <span id="boss-hp-text" class="boss-hp-text">150 / 150</span>
             </div>
-            <div class="boss-hp-track">
-              <div id="boss-hp-fill" class="boss-hp-fill" style="width: 100%"></div>
-              <div class="boss-hp-notch" aria-hidden="true"></div>
+
+            <div class="boss-bottom-row">
+              <span id="boss-intent" class="boss-intent">Ooze Split in 5mv</span>
+              <div id="quest-relic-strip" class="relic-strip" aria-label="Active relics"></div>
             </div>
-            <div id="quest-relic-strip" class="relic-strip" aria-label="Active relics"></div>
-          </div>
-          <div class="boss-right">
-            <span id="boss-intent" class="boss-intent">5mv</span>
-            <button id="btn-quest-camp" class="leave-btn" type="button">Camp</button>
           </div>
         </div>
       </section>
@@ -400,6 +410,9 @@
           <span id="pu-smelt-count" class="pu-count">1</span>
         </button>
       </section>
+
+      <!-- Cross-Board Combat Projectile Overlay (Tiles <-> Monster) -->
+      <div id="combat-fx-layer" class="combat-fx-layer" aria-hidden="true"></div>
     </main>
 
     <footer class="app-footer">

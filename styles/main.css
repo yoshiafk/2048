@@ -710,9 +710,12 @@ input:focus-visible {
   gap: 6px;
 }
 
-.app-shell.is-battle-active .board,
-.app-shell.is-quest-active .board {
+.app-shell.is-battle-active .board {
   width: min(100%, 384px, calc(100dvh - 348px));
+}
+
+.app-shell.is-quest-active .board {
+  width: min(100%, 384px, calc(100dvh - 328px));
 }
 
 .app-shell.is-battle-active .rival-row {
@@ -2322,74 +2325,245 @@ input:focus-visible {
   opacity: 1;
 }
 
-/* Active Quest Floor Boss HUD */
+/* Active Quest Boss Battle Arena Stage */
+.stage-main {
+  position: relative;
+}
+
+.combat-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  overflow: visible;
+}
+
+.combat-bolt {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  transform: translate3d(var(--sx), var(--sy), 0) translate(-50%, -50%) scale(0.85);
+  background: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(255, 245, 220, 0.7), 0 0 12px var(--accent-primary);
+  animation: combatBoltFly 190ms cubic-bezier(0.2, 0.85, 0.35, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.combat-bolt.is-crit {
+  width: 18px;
+  height: 18px;
+  background: var(--accent-brass-fill);
+  box-shadow: 0 0 0 2px #FFF8DC, 0 0 16px var(--accent-brass-fill);
+}
+
+.combat-bolt.is-boss-strike {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-danger);
+  box-shadow: 0 0 0 2px #FFFFFF, 0 0 14px var(--accent-danger);
+  animation-duration: 240ms;
+}
+
+.combat-bolt.is-boss-strike[data-type="freeze"] {
+  background: var(--semantic-frost);
+  box-shadow: 0 0 0 2px #E0F7FF, 0 0 14px var(--semantic-frost);
+}
+
+.combat-bolt.is-boss-strike[data-type="slime"] {
+  background: var(--semantic-jade);
+  box-shadow: 0 0 0 2px #DDFCE8, 0 0 14px var(--semantic-jade);
+}
+
+.combat-bolt.is-boss-strike[data-type="stone"] {
+  background: #6D655C;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px #E8DFCE, 0 0 12px rgba(20, 19, 17, 0.5);
+}
+
+@keyframes combatBoltFly {
+  0% {
+    transform: translate3d(var(--sx), var(--sy), 0) translate(-50%, -50%) scale(0.75) rotate(0deg);
+    opacity: 0.95;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--tx), var(--ty), 0) translate(-50%, -50%) scale(1.25) rotate(90deg);
+    opacity: 0;
+  }
+}
+
 .quest-hud {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   width: 100%;
   min-width: 0;
 }
 
-.boss-row {
+.boss-stage {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 9px;
+  align-items: stretch;
+  gap: 10px;
   background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  padding: 6px 9px;
+  padding: 8px 10px;
   width: 100%;
   min-width: 0;
-  transition: border-color 150ms ease;
+  box-shadow: var(--shadow-key);
+  transition: border-color 160ms ease, background-color 180ms ease;
 }
 
-.boss-row.is-phase2 {
-  border-left: 3px solid var(--accent-danger);
+.boss-stage[data-boss="slime"] { border-top: 2px solid var(--semantic-jade); }
+.boss-stage[data-boss="frost"] { border-top: 2px solid var(--semantic-frost); }
+.boss-stage[data-boss="golem"] { border-top: 2px solid var(--ink-muted); }
+.boss-stage[data-boss="sentinel"] { border-top: 2px solid var(--accent-brass-fill); }
+.boss-stage[data-boss="dragon"] { border-top: 2px solid var(--accent-primary); }
+.boss-stage[data-boss="ascended"] { border-top: 2px solid var(--accent-brass-fill); }
+
+.boss-stage.is-phase2 {
+  border-color: var(--accent-danger);
+  box-shadow: 0 2px 0 rgba(180, 44, 36, 0.45);
 }
 
-.boss-row.is-hit {
+.boss-stage.is-charging {
+  border-color: var(--accent-danger);
+}
+
+.boss-stage.is-hit {
   animation: bossHitShake 220ms cubic-bezier(0.22, 1, 0.36, 1);
   border-color: var(--accent-danger);
 }
 
-.boss-row.is-crit {
-  animation: bossHitShake 260ms cubic-bezier(0.22, 1, 0.36, 1);
+.boss-stage.is-crit {
+  animation: bossHitShake 270ms cubic-bezier(0.22, 1, 0.36, 1);
   border-color: var(--accent-brass-fill);
 }
 
 @keyframes bossHitShake {
   0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-4px); }
-  55% { transform: translateX(4px); }
+  20% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
   80% { transform: translateX(-2px); }
 }
 
-.boss-avatar-box {
+.boss-pedestal {
   position: relative;
-  width: 44px;
-  height: 44px;
+  width: 72px;
+  min-height: 72px;
   flex-shrink: 0;
   border-radius: var(--radius-sm);
-  background: var(--bg-surface-elevated);
+  background: var(--bg-well);
   border: 1px solid var(--border-strong);
-  color: var(--ink-primary);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.24);
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: visible;
 }
 
-.boss-avatar-box[data-boss="slime"] { color: var(--semantic-jade); }
-.boss-avatar-box[data-boss="frost"] { color: var(--semantic-frost); }
-.boss-avatar-box[data-boss="golem"] { color: var(--ink-secondary); }
-.boss-avatar-box[data-boss="sentinel"] { color: var(--accent-brass); }
-.boss-avatar-box[data-boss="dragon"] { color: var(--accent-primary); }
-.boss-avatar-box[data-boss="ascended"] { color: var(--accent-brass); }
+.boss-pedestal[data-boss="slime"] { background: radial-gradient(circle at 50% 62%, rgba(46, 139, 87, 0.24), var(--bg-well) 74%); }
+.boss-pedestal[data-boss="frost"] { background: radial-gradient(circle at 50% 62%, rgba(84, 188, 224, 0.24), var(--bg-well) 74%); }
+.boss-pedestal[data-boss="golem"] { background: radial-gradient(circle at 50% 62%, rgba(160, 148, 132, 0.22), var(--bg-well) 74%); }
+.boss-pedestal[data-boss="sentinel"] { background: radial-gradient(circle at 50% 62%, rgba(223, 170, 59, 0.24), var(--bg-well) 74%); }
+.boss-pedestal[data-boss="dragon"] { background: radial-gradient(circle at 50% 62%, rgba(224, 93, 52, 0.28), var(--bg-well) 74%); }
+.boss-pedestal[data-boss="ascended"] { background: radial-gradient(circle at 50% 62%, rgba(186, 110, 210, 0.24), var(--bg-well) 74%); }
 
-.boss-avatar {
+.boss-sprite-wrap {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  transition: transform 140ms cubic-bezier(0.2, 0.9, 0.3, 1), filter 120ms ease;
+  will-change: transform, filter;
+}
+
+.monster-svg {
+  width: 62px;
+  height: 62px;
+  display: block;
+}
+
+.boss-stage.is-hit .boss-sprite-wrap {
+  transform: translateY(-5px) scale(0.92, 1.08);
+  filter: brightness(1.85) contrast(1.1);
+}
+
+.boss-stage.is-crit .boss-sprite-wrap {
+  transform: translateY(-7px) scale(0.88, 1.12) rotate(-6deg);
+  filter: brightness(2.1) drop-shadow(0 0 8px var(--accent-brass-fill));
+}
+
+.boss-stage.is-charging .boss-sprite-wrap {
+  transform: translateY(2px) scale(1.06);
+  filter: drop-shadow(0 0 6px rgba(180, 44, 36, 0.55));
+}
+
+.boss-stage.is-attacking .boss-sprite-wrap {
+  animation: bossLunge 280ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes bossLunge {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(12px) scale(1.12); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.boss-stage.is-stunned-react .boss-sprite-wrap {
+  transform: rotate(10deg) translateY(-2px);
+  filter: saturate(0.45);
+}
+
+.boss-stage.is-defeated .boss-sprite-wrap {
+  transform: scale(0.55) rotate(-14deg);
+  opacity: 0.18;
+  filter: brightness(2.4);
+  transition: transform 300ms ease, opacity 300ms ease;
+}
+
+.boss-hit-popups {
+  position: absolute;
+  inset: -10px -8px;
+  pointer-events: none;
+  z-index: 8;
+  overflow: visible;
+}
+
+.boss-dmg-float {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #FFFFFF;
+  background: var(--accent-danger);
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.36);
+  white-space: nowrap;
+  animation: bossDmgRise 760ms cubic-bezier(0.18, 0.9, 0.25, 1) forwards;
+}
+
+.boss-dmg-float.is-crit {
+  font-size: 1.08rem;
+  background: var(--accent-brass-fill);
+  color: #141311;
+  border-color: #FFF8DC;
+}
+
+@keyframes bossDmgRise {
+  0% { transform: translate(-50%, -20%) scale(0.7); opacity: 0; }
+  18% { transform: translate(-50%, -65%) scale(1.14); opacity: 1; }
+  75% { transform: translate(-50%, -125%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -165%) scale(0.92); opacity: 0; }
 }
 
 .boss-floor-tag {
@@ -2404,6 +2578,7 @@ input:focus-visible {
   background: var(--ink-primary);
   color: var(--ink-inverse);
   line-height: 1.1;
+  z-index: 3;
 }
 
 .boss-info {
@@ -2411,7 +2586,8 @@ input:focus-visible {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  justify-content: space-between;
+  gap: 5px;
 }
 
 .boss-top-row {
@@ -2430,12 +2606,34 @@ input:focus-visible {
 
 .boss-name {
   font-family: var(--font-display);
-  font-size: 0.86rem;
+  font-size: 0.94rem;
   font-weight: 800;
   color: var(--ink-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.boss-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.boss-shards-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--accent-brass-tint);
+  color: var(--accent-brass);
+  border: 1px solid rgba(181, 131, 34, 0.28);
+  white-space: nowrap;
 }
 
 .boss-phase-tag {
@@ -2464,38 +2662,45 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
-.boss-hp-text {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--ink-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
+.boss-hp-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
 }
 
 .boss-hp-track {
   position: relative;
-  width: 100%;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--bg-board);
+  flex: 1;
+  height: 13px;
+  border-radius: 5px;
+  background: var(--bg-well);
+  border: 1px solid var(--border-subtle);
   overflow: hidden;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.16);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.boss-hp-trail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--accent-brass-fill);
+  opacity: 0.72;
+  transition: width 460ms cubic-bezier(0.22, 1, 0.36, 1) 140ms;
 }
 
 .boss-hp-fill {
+  position: relative;
   height: 100%;
   border-radius: 3px;
-  background: var(--accent-primary);
-  transition: width 210ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+  background: linear-gradient(90deg, #B83D1B 0%, #E05D34 100%);
+  transition: width 140ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease;
 }
 
 .boss-hp-fill.is-armored {
-  background: var(--semantic-frost);
+  background: linear-gradient(90deg, #146682 0%, #54BCE0 100%);
 }
 
 .boss-hp-fill.is-phase2 {
-  background: var(--accent-danger);
+  background: linear-gradient(90deg, #981B1B 0%, #DC352B 100%);
 }
 
 .boss-hp-notch {
@@ -2506,14 +2711,33 @@ input:focus-visible {
   width: 2px;
   transform: translateX(-50%);
   background: var(--bg-surface);
-  opacity: 0.85;
+  opacity: 0.9;
   pointer-events: none;
+  z-index: 2;
+}
+
+.boss-hp-text {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.boss-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
 }
 
 .relic-strip {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: flex-end;
+  gap: 3px;
   min-height: 18px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -2540,25 +2764,18 @@ input:focus-visible {
 }
 
 .relic-chip-empty {
-  font-size: 0.67rem;
+  font-size: 0.65rem;
   color: var(--ink-muted);
   font-weight: 500;
-}
-
-.boss-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .boss-intent {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.65rem;
   font-weight: 700;
   padding: 2px 6px;
   border-radius: 4px;
@@ -2566,12 +2783,13 @@ input:focus-visible {
   border: 1px solid var(--border-subtle);
   color: var(--ink-secondary);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .boss-intent.is-danger {
-  background: var(--accent-tint);
-  border-color: var(--accent-danger);
-  color: var(--accent-danger);
+  background: var(--accent-danger);
+  border-color: transparent;
+  color: #FFFFFF;
 }
 
 .boss-intent.is-stunned {
