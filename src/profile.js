@@ -32,10 +32,40 @@ function createDefaultProfile(nickname = 'Player') {
       dailyStreak: 0,
       battleWins: 0,
       bestFloor: 0,
-      runsPlayed: 0
+      runsPlayed: 0,
+      bestAscension: 0
     },
     saveVersion: 1
   };
+}
+
+function normalizeQuestRun(run) {
+  if (!run || !run.boardState || !run.boss) return null;
+  run.boardState.charges = {
+    undo: 0,
+    swap: 0,
+    hammer: 0,
+    double: 0,
+    smelt: 0,
+    ...(run.boardState.charges || {})
+  };
+  run.boardState.usedPowerUps = {
+    undo: 0,
+    swap: 0,
+    hammer: 0,
+    double: 0,
+    smelt: 0,
+    ...(run.boardState.usedPowerUps || {})
+  };
+  run.ascensionTier = run.ascensionTier || 0;
+  run.offerings = Array.isArray(run.offerings) ? run.offerings : [];
+  run.boss.phase = run.boss.phase || 1;
+  run.boss.armor = run.boss.armor || 0;
+  run.boss.maxArmor = run.boss.maxArmor || 0;
+  if (!run.weakpoint) run.weakpoint = { row: 2, col: 2 };
+  if (run.telegraph === undefined) run.telegraph = null;
+  if (run.lockedDirection === undefined) run.lockedDirection = null;
+  return run;
 }
 
 export class ProfileStore {
@@ -82,6 +112,7 @@ export class ProfileStore {
               battleWins: 0,
               bestFloor: 0,
               runsPlayed: 0,
+              bestAscension: 0,
               ...(parsed.stats || {})
             }
           };
@@ -105,17 +136,17 @@ export class ProfileStore {
   loadLocalQuestRun() {
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.activeQuestRun);
-      return raw ? JSON.parse(raw) : null;
+      return raw ? normalizeQuestRun(JSON.parse(raw)) : null;
     } catch {
       return null;
     }
   }
 
   saveLocalQuestRun(run) {
-    this.activeQuestRun = run || null;
+    this.activeQuestRun = run ? normalizeQuestRun(run) : null;
     try {
-      if (run) {
-        localStorage.setItem(STORAGE_KEYS.activeQuestRun, JSON.stringify(run));
+      if (this.activeQuestRun) {
+        localStorage.setItem(STORAGE_KEYS.activeQuestRun, JSON.stringify(this.activeQuestRun));
       } else {
         localStorage.removeItem(STORAGE_KEYS.activeQuestRun);
       }
@@ -159,6 +190,17 @@ export class ProfileStore {
     this.profile.shards += gain;
     this.bumpAndScheduleSync();
     return gain;
+  }
+
+  spendShards(amount) {
+    const cost = Math.max(0, Math.floor(amount));
+    if (cost <= 0) return { ok: true, cost: 0 };
+    if (this.profile.shards < cost) {
+      return { ok: false, reason: 'insufficient_shards', cost };
+    }
+    this.profile.shards -= cost;
+    this.bumpAndScheduleSync(true);
+    return { ok: true, cost };
   }
 
   buyUpgrade(key) {

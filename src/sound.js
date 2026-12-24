@@ -273,6 +273,45 @@ class ChiptuneSoundEngine {
       });
     }));
 
+    map.set('double', buildPcmBuffer(ctx, 0.28, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.09, freq: 440, endFreq: 660, type: 'pulse25', volume: 0.34 });
+      mixTone(d, sr, { start: 0.08, duration: 0.18, freq: 880, type: 'pulse25', volume: 0.36 });
+      mixTone(d, sr, { start: 0.08, duration: 0.16, freq: 440, type: 'triangle', volume: 0.28 });
+    }));
+
+    map.set('smelt', buildPcmBuffer(ctx, 0.38, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.22, type: 'noise', volume: 0.24 });
+      mixTone(d, sr, { start: 0.02, duration: 0.18, freq: 180, endFreq: 520, type: 'triangle', volume: 0.38 });
+      [659.25, 987.77, 1318.5].forEach((f, i) => {
+        mixTone(d, sr, { start: 0.14 + i * 0.045, duration: 0.12, freq: f, type: 'pulse25', volume: 0.28 });
+      });
+    }));
+
+    map.set('weakpoint', buildPcmBuffer(ctx, 0.28, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.07, freq: 784, type: 'pulse25', volume: 0.36 });
+      mixTone(d, sr, { start: 0.06, duration: 0.2, freq: 1568, type: 'pulse25', volume: 0.34 });
+    }));
+
+    map.set('phase2', buildPcmBuffer(ctx, 0.48, (d, sr) => {
+      [220, 196, 164.81, 246.94].forEach((f, i) => {
+        mixTone(d, sr, { start: i * 0.095, duration: 0.13, freq: f, type: 'square', volume: 0.32 });
+      });
+      mixTone(d, sr, { start: 0.04, duration: 0.36, freq: 110, type: 'triangle', volume: 0.36 });
+    }));
+
+    map.set('armor_shatter', buildPcmBuffer(ctx, 0.36, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.14, type: 'noise', volume: 0.34 });
+      mixTone(d, sr, { start: 0.04, duration: 0.12, freq: 330, endFreq: 140, type: 'square', volume: 0.3 });
+      [784, 1046.5, 1318.5].forEach((f, i) => {
+        mixTone(d, sr, { start: 0.12 + i * 0.05, duration: 0.12, freq: f, type: 'pulse25', volume: 0.3 });
+      });
+    }));
+
+    map.set('interrupt', buildPcmBuffer(ctx, 0.22, (d, sr) => {
+      mixTone(d, sr, { start: 0, duration: 0.08, freq: 659.25, type: 'pulse25', volume: 0.32 });
+      mixTone(d, sr, { start: 0.07, duration: 0.13, freq: 1174.66, type: 'pulse25', volume: 0.32 });
+    }));
+
     return map;
   }
 
@@ -449,6 +488,12 @@ class ChiptuneSoundEngine {
   playBossDefeat(delaySec = 0.1) { this.play('boss_defeat', { delaySec }); }
   playRelicPick(delaySec = 0) { this.play('relic_pick', { delaySec }); }
   playLevelUp(delaySec = 0.12) { this.play('level_up', { delaySec }); }
+  playDouble(delaySec = 0) { this.play('double', { delaySec }); }
+  playSmelt(delaySec = 0) { this.play('smelt', { delaySec }); }
+  playWeakpointCrit(delaySec = 0.05) { this.play('weakpoint', { delaySec }); }
+  playBossPhase2(delaySec = 0.14) { this.play('phase2', { delaySec }); }
+  playArmorShatter(delaySec = 0.08) { this.play('armor_shatter', { delaySec }); }
+  playInterrupt(delaySec = 0.06) { this.play('interrupt', { delaySec }); }
 }
 
 export const sound = new ChiptuneSoundEngine();

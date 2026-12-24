@@ -247,4 +247,67 @@ test('serializeState and deserializeState round-trip cleanly', () => {
   assert.ok(restored);
   assert.equal(restored.score, state.score);
   assert.equal(restored.tiles.length, 2);
+  assert.equal(restored.charges.double, 1);
+  assert.equal(restored.charges.smelt, 1);
+});
+
+test('useDouble doubles tiles up to 512 and rejects Stones or 1024+', async () => {
+  const { useDouble } = await import('../src/engine.js');
+  const state = makeCustomState([
+    { id: 1, value: 64, row: 0, col: 0 },
+    { id: 2, value: 1024, row: 0, col: 1 },
+    { id: 3, kind: 'stone', value: 0, row: 1, col: 0, stoneTurns: 3 }
+  ]);
+
+  const okRes = useDouble(state, 1);
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.newValue, 128);
+  assert.equal(state.tiles.find((t) => t.id === 1).value, 128);
+  assert.equal(state.charges.double, 0);
+
+  state.charges.double = 2;
+  assert.equal(useDouble(state, 2).reason, 'too_high');
+  assert.equal(useDouble(state, 3).reason, 'stone_tile');
+});
+
+test('useSmelt clears Ice, Scorch, Stones, and 2-tiles while keeping at least 1 tile alive', async () => {
+  const { useSmelt } = await import('../src/engine.js');
+  const state = makeCustomState([
+    { id: 1, value: 2, row: 0, col: 0 },
+    { id: 2, value: 64, row: 0, col: 1, frozenTurns: 2 },
+    { id: 3, value: 32, row: 1, col: 0 },
+    { id: 4, kind: 'stone', value: 0, row: 1, col: 1, stoneTurns: 3 }
+  ]);
+  state.tiles[2].scorchedTurns = 2;
+
+  const res = useSmelt(state);
+  assert.equal(res.ok, true);
+  assert.equal(res.clearedStones, 1);
+  assert.equal(res.meltedIce, 1);
+  assert.equal(res.quenchedScorch, 1);
+  assert.equal(res.removedTwos.length, 1);
+  assert.equal(state.tiles.length, 2);
+  assert.equal(state.tiles.some((t) => t.frozenTurns || t.scorchedTurns || t.kind === 'stone'), false);
+});
+
+test('Scorched tile extinguishes on merge and halves value on timeout', async () => {
+  const { getLegalDirections } = await import('../src/engine.js');
+  const mergeState = makeCustomState([
+    { id: 1, value: 16, row: 0, col: 0 },
+    { id: 2, value: 16, row: 0, col: 1 }
+  ]);
+  mergeState.tiles[0].scorchedTurns = 2;
+  const mergeRes = slideBoard(mergeState, 'left');
+  assert.equal(mergeRes.extinguishedScorches, 1);
+  assert.equal(mergeState.tiles.some((t) => t.scorchedTurns > 0), false);
+
+  const burnState = makeCustomState([
+    { id: 1, value: 64, row: 0, col: 0 },
+    { id: 2, value: 4, row: 3, col: 3 }
+  ]);
+  burnState.tiles[0].scorchedTurns = 1;
+  assert.ok(getLegalDirections(burnState.tiles).length >= 2);
+  const burnRes = slideBoard(burnState, 'right');
+  assert.equal(burnRes.burnedTiles.length, 1);
+  assert.equal(burnState.tiles.find((t) => t.id === 1).value, 32);
 });

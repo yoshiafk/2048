@@ -11,10 +11,13 @@ import {
   GRID_SIZE,
   hasAnyPowerUp,
   isFrozenTile,
+  isScorchedTile,
   isStoneTile,
   serializeState,
   slideBoard,
+  useDouble,
   useHammer,
+  useSmelt,
   useSwap,
   useUndo
 } from './engine.js';
@@ -36,8 +39,14 @@ import {
   renderIcon
 } from './icons.js';
 import {
+  ASCENSION_TIERS,
+  BASE_SHRINE_MAX,
   computeRunEndBonus,
   createQuestRun,
+  FORGE_OFFERINGS,
+  getAscensionDef,
+  getMaxUnlockedAscension,
+  getOfferingsCost,
   getRelicDef,
   getUpgradeCost,
   getXpProgress,
@@ -85,6 +94,13 @@ const el = {
   questXpFill: document.getElementById('quest-xp-fill'),
   questShardsDisplay: document.getElementById('quest-shards-display'),
   questBestFloor: document.getElementById('quest-best-floor'),
+  questAscensionRow: document.getElementById('quest-ascension-row'),
+  ascensionBonusText: document.getElementById('ascension-bonus-text'),
+  ascensionPills: document.getElementById('ascension-pills'),
+  questOfferingsBlock: document.getElementById('quest-offerings-block'),
+  offeringsCostHint: document.getElementById('offerings-cost-hint'),
+  questOfferingsList: document.getElementById('quest-offerings-list'),
+  shrineTitleLabel: document.getElementById('shrine-title-label'),
   btnQuestStart: document.getElementById('btn-quest-start'),
   btnQuestNewRun: document.getElementById('btn-quest-new-run'),
   shrineList: document.getElementById('shrine-list'),
@@ -95,6 +111,8 @@ const el = {
   bossAvatar: document.getElementById('boss-avatar'),
   bossFloorTag: document.getElementById('boss-floor-tag'),
   bossName: document.getElementById('boss-name'),
+  bossPhaseTag: document.getElementById('boss-phase-tag'),
+  bossArmorTag: document.getElementById('boss-armor-tag'),
   bossHpText: document.getElementById('boss-hp-text'),
   bossHpFill: document.getElementById('boss-hp-fill'),
   questRelicStrip: document.getElementById('quest-relic-strip'),
@@ -150,6 +168,7 @@ const el = {
 
   boardFrame: document.getElementById('board-frame'),
   board: document.getElementById('board'),
+  boardTacticalLayer: document.getElementById('board-tactical-layer'),
   tileLayer: document.getElementById('tile-layer'),
   particleCanvas: document.getElementById('particle-canvas'),
   powerupDock: document.getElementById('powerup-dock'),
@@ -168,9 +187,13 @@ const el = {
   puUndo: document.getElementById('pu-undo'),
   puSwap: document.getElementById('pu-swap'),
   puHammer: document.getElementById('pu-hammer'),
+  puDouble: document.getElementById('pu-double'),
+  puSmelt: document.getElementById('pu-smelt'),
   puUndoCount: document.getElementById('pu-undo-count'),
   puSwapCount: document.getElementById('pu-swap-count'),
   puHammerCount: document.getElementById('pu-hammer-count'),
+  puDoubleCount: document.getElementById('pu-double-count'),
+  puSmeltCount: document.getElementById('pu-smelt-count'),
 
   offlineIndicator: document.getElementById('offline-indicator'),
   toast: document.getElementById('toast'),
@@ -206,7 +229,7 @@ let todayKey = getLocalDateKey();
 let gameState = null;
 let classicBest = Number(localStorage.getItem(STORAGE_KEYS.classicBest) || 0);
 let dailyMeta = loadDailyMeta();
-let activePowerUp = null; // null | 'swap' | 'hammer'
+let activePowerUp = null; // null | 'swap' | 'hammer' | 'double'
 let swapFirstTileId = null;
 let overlayState = null; // null | 'win' | 'daily_clear' | 'daily_crown' | 'gameover' | 'battle_countdown' | 'battle_result' | 'quest_relic_draft' | 'quest_gameover' | 'quest_run_summary'
 let tileElements = new Map();
@@ -221,6 +244,8 @@ let waitingSw = null;
 // Quest Roguelike Runtime State
 let questPhase = 'camp'; // 'camp' | 'playing'
 let questRun = null;
+let selectedAscension = 0;
+let selectedOfferings = new Set();
 
 // Battle Runtime State
 let battleDifficulty = 'pro';
@@ -393,12 +418,61 @@ function getTileCenterOnCanvas(row, col) {
   };
 }
 
+function renderTacticalBoardLayer() {
+  if (!el.boardTacticalLayer) return;
+  el.board.classList.remove('lock-up', 'lock-down', 'lock-left', 'lock-right');
+
+  if (activeMode !== 'quest' || questPhase !== 'playing' || !questRun) {
+    el.boardTacticalLayer.innerHTML = '';
+    return;
+  }
+
+  if (questRun.lockedDirection) {
+    el.board.classList.add(`lock-${questRun.lockedDirection}`);
+  }
+
+  const wp = questRun.weakpoint;
+  const targets = questRun.telegraph?.targets || [];
+  const targetMap = new Map();
+  for (const t of targets) {
+    targetMap.set(`${t.row},${t.col}`, t.type);
+  }
+
+  let html = '';
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      const isWp = wp && wp.row === r && wp.col === c;
+      const tgType = targetMap.get(`${r},${c}`) || null;
+      const cls = ['tactical-cell'];
+      if (isWp) cls.push('is-weakpoint');
+      if (tgType) cls.push('is-telegraph');
+
+      let inner = '';
+      if (isWp) {
+        inner += '<span class="tactical-tag tactical-tag-weakpoint">2x</span>';
+      }
+      if (tgType) {
+        const iconName =
+          tgType === 'freeze' ? 'frost' :
+          tgType === 'stone' ? 'stone' :
+          tgType === 'scorch' ? 'scorch' :
+          tgType === 'scramble' ? 'scramble' : 'boss_slime';
+        inner += `<span class="tactical-tag tactical-tag-telegraph">${renderIcon(iconName, { size: 9 })}</span>`;
+      }
+      html += `<div class="${cls.join(' ')}"${tgType ? ` data-telegraph="${tgType}"` : ''}>${inner}</div>`;
+    }
+  }
+  el.boardTacticalLayer.innerHTML = html;
+}
+
 function syncTileDecorations(node, tile) {
   const stone = isStoneTile(tile);
   const frozen = isFrozenTile(tile);
+  const scorched = isScorchedTile(tile);
 
   node.classList.toggle('is-stone', stone);
   node.classList.toggle('is-frozen', frozen);
+  node.classList.toggle('is-scorched', scorched);
   node.dataset.value = stone ? 'stone' : tile.value > 2048 ? 'super' : String(tile.value);
 
   const inner = node.firstElementChild;
@@ -412,6 +486,8 @@ function syncTileDecorations(node, tile) {
   }
 
   let badge = inner.querySelector('.tile-hazard-badge');
+  let scorchBadge = inner.querySelector('.scorch-badge');
+
   if (stone) {
     label.innerHTML = renderIcon('stone', { size: 28 });
     if (!badge) {
@@ -420,6 +496,7 @@ function syncTileDecorations(node, tile) {
       inner.appendChild(badge);
     }
     badge.textContent = String(tile.stoneTurns || 1);
+    if (scorchBadge) scorchBadge.remove();
   } else {
     label.textContent = String(tile.value);
     if (frozen) {
@@ -431,6 +508,17 @@ function syncTileDecorations(node, tile) {
       badge.innerHTML = `${renderIcon('frost', { size: 10 })}<span>${tile.frozenTurns}</span>`;
     } else if (badge) {
       badge.remove();
+    }
+
+    if (scorched) {
+      if (!scorchBadge) {
+        scorchBadge = document.createElement('span');
+        scorchBadge.className = 'scorch-badge';
+        inner.appendChild(scorchBadge);
+      }
+      scorchBadge.innerHTML = `${renderIcon('scorch', { size: 9 })}<span>${tile.scorchedTurns}</span>`;
+    } else if (scorchBadge) {
+      scorchBadge.remove();
     }
   }
 }
@@ -697,17 +785,114 @@ function renderProfileUI() {
     el.questShardsDisplay.innerHTML = `${shardSvg}<span>${p.shards.toLocaleString()}</span>`;
   }
   if (el.questBestFloor) {
-    el.questBestFloor.textContent = `Best F${p.stats.bestFloor || 0}`;
+    const bestAsc = p.stats.bestAscension || 0;
+    el.questBestFloor.textContent = bestAsc > 0
+      ? `Best F${p.stats.bestFloor || 0} | T${bestAsc}`
+      : `Best F${p.stats.bestFloor || 0}`;
   }
 
   const resumable = Boolean(profileStore.activeQuestRun && !profileStore.activeQuestRun.finished);
+  const maxAscUnlocked = getMaxUnlockedAscension(p.stats);
+  if (selectedAscension > maxAscUnlocked) selectedAscension = maxAscUnlocked;
+
+  // Ascension Tier Selector (unlocked once Floor 5 is reached!)
+  if (el.questAscensionRow) {
+    const showAsc = maxAscUnlocked > 0 && !resumable;
+    el.questAscensionRow.classList.toggle('is-hidden', !showAsc);
+    if (showAsc && el.ascensionPills) {
+      const activeAsc = getAscensionDef(selectedAscension);
+      if (el.ascensionBonusText) {
+        el.ascensionBonusText.textContent =
+          activeAsc.tier === 0
+            ? 'Standard (1x)'
+            : `${activeAsc.name}: ${Math.round(activeAsc.hpMult * 100)}% HP, ${activeAsc.shardMult}x sh`;
+      }
+      el.ascensionPills.innerHTML = '';
+      for (const tierDef of ASCENSION_TIERS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `asc-btn${selectedAscension === tierDef.tier ? ' is-active' : ''}`;
+        btn.textContent = tierDef.label;
+        btn.disabled = tierDef.tier > maxAscUnlocked;
+        btn.title = `${tierDef.name}: ${Math.round(tierDef.hpMult * 100)}% Boss HP, ${tierDef.shardMult}x Shards`;
+        btn.addEventListener('click', () => {
+          sound.unlock();
+          selectedAscension = tierDef.tier;
+          renderProfileUI();
+        });
+        el.ascensionPills.appendChild(btn);
+      }
+    }
+  }
+
+  // Pre-Run Forge Offerings (consumable Shard sink before launching a fresh run)
+  if (el.questOfferingsBlock && el.questOfferingsList) {
+    el.questOfferingsBlock.classList.toggle('is-hidden', resumable);
+    if (!resumable) {
+      // Prune offerings if user spent shards at Shrine and can no longer afford total
+      let totalCost = getOfferingsCost([...selectedOfferings]);
+      if (totalCost > p.shards) {
+        selectedOfferings.clear();
+        totalCost = 0;
+      }
+      if (el.offeringsCostHint) {
+        el.offeringsCostHint.textContent =
+          totalCost > 0 ? `-${totalCost} sh on start` : 'Spend Shards for boost';
+      }
+      el.questOfferingsList.innerHTML = '';
+      for (const off of FORGE_OFFERINGS) {
+        const isSel = selectedOfferings.has(off.id);
+        const wouldCost = isSel ? totalCost - off.cost : totalCost + off.cost;
+        const canToggle = isSel || wouldCost <= p.shards;
+
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `offering-chip${isSel ? ' is-selected' : ''}`;
+        chip.disabled = !canToggle;
+        chip.title = off.desc;
+        chip.innerHTML = `
+          <span class="offering-top">
+            <span class="offering-name">${off.name}</span>
+            <span class="offering-cost">${off.cost}</span>
+          </span>
+          <span class="offering-desc">${off.shortDesc}</span>
+        `;
+        chip.addEventListener('click', () => {
+          sound.unlock();
+          if (selectedOfferings.has(off.id)) {
+            selectedOfferings.delete(off.id);
+          } else if (getOfferingsCost([...selectedOfferings, off.id]) <= p.shards) {
+            selectedOfferings.add(off.id);
+          }
+          triggerHaptic(8);
+          renderProfileUI();
+        });
+        el.questOfferingsList.appendChild(chip);
+      }
+    }
+  }
+
+  const offeringsCost = resumable ? 0 : getOfferingsCost([...selectedOfferings]);
   if (el.btnQuestStart) {
-    el.btnQuestStart.textContent = resumable
-      ? `Resume Floor ${profileStore.activeQuestRun.floor}`
-      : 'Start Quest Run';
+    if (resumable) {
+      el.btnQuestStart.textContent = `Resume Floor ${profileStore.activeQuestRun.floor}`;
+    } else if (offeringsCost > 0) {
+      el.btnQuestStart.textContent = `Start Run (-${offeringsCost} sh)`;
+    } else if (selectedAscension > 0) {
+      el.btnQuestStart.textContent = `Start Quest (T${selectedAscension})`;
+    } else {
+      el.btnQuestStart.textContent = 'Start Quest Run';
+    }
   }
   if (el.btnQuestNewRun) {
     el.btnQuestNewRun.classList.toggle('is-hidden', !resumable);
+  }
+
+  const anyOverforge = SHRINE_UPGRADES.some((u) => (p.upgrades[u.key] || 0) >= BASE_SHRINE_MAX);
+  if (el.shrineTitleLabel) {
+    el.shrineTitleLabel.textContent = anyOverforge
+      ? 'Shrine & Overforge (Lv.10)'
+      : 'Permanent Shrine Upgrades';
   }
 
   if (el.shrineList) {
@@ -715,8 +900,12 @@ function renderProfileUI() {
     for (const upg of SHRINE_UPGRADES) {
       const lv = p.upgrades[upg.key] || 0;
       const maxed = lv >= upg.maxLevel;
+      const isOverforge = lv >= BASE_SHRINE_MAX && !maxed;
       const cost = getUpgradeCost(upg.key, lv);
       const canBuy = !maxed && p.shards >= cost;
+      const lvLabel =
+        lv >= BASE_SHRINE_MAX ? `OF ${lv}/${upg.maxLevel}` : `Lv.${lv}/${BASE_SHRINE_MAX}`;
+      const descText = lv >= BASE_SHRINE_MAX ? upg.overforgeDesc : upg.desc;
 
       const row = document.createElement('div');
       row.className = 'shrine-row';
@@ -725,16 +914,18 @@ function renderProfileUI() {
         <div class="shrine-info">
           <div class="shrine-title-row">
             <span class="shrine-name">${upg.name}</span>
-            <span class="shrine-lv">Lv.${lv}/${upg.maxLevel}</span>
+            <span class="shrine-lv${lv >= BASE_SHRINE_MAX ? ' is-overforge' : ''}">${lvLabel}</span>
           </div>
-          <span class="shrine-desc">${upg.desc}</span>
+          <span class="shrine-desc">${descText}</span>
         </div>
       `;
 
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `shrine-buy-btn${maxed ? ' is-maxed' : ''}`;
-      btn.innerHTML = maxed ? 'MAX' : `${renderIcon('shard', { size: 12 })}<span>${cost}</span>`;
+      btn.className = `shrine-buy-btn${maxed ? ' is-maxed' : isOverforge ? ' is-overforge' : ''}`;
+      btn.innerHTML = maxed
+        ? 'MAX'
+        : `${renderIcon('shard', { size: 12 })}<span>${cost}</span>`;
       btn.disabled = maxed || !canBuy;
       btn.addEventListener('click', () => {
         sound.unlock();
@@ -742,7 +933,8 @@ function renderProfileUI() {
         if (res.ok) {
           sound.playRelicPick(0);
           triggerHaptic(12);
-          showToast(`${upg.name} upgraded to Lv.${res.level}`);
+          const tag = res.level > BASE_SHRINE_MAX ? `Overforged Lv.${res.level}` : `Lv.${res.level}`;
+          showToast(`${upg.name} upgraded to ${tag}`);
         }
       });
 
@@ -805,31 +997,51 @@ function triggerBossHitAnim(isCrit = false) {
 
 function updateQuestHud() {
   if (activeMode !== 'quest' || questPhase !== 'playing' || !questRun) return;
-  const { boss, floor, relics } = questRun;
+  const { boss, floor, relics, ascensionTier } = questRun;
   if (el.bossAvatarBox) {
-    el.bossAvatarBox.dataset.boss = getBossSemanticKey(floor);
+    el.bossAvatarBox.dataset.boss = boss.archetype || getBossSemanticKey(floor);
   }
   el.bossAvatar.innerHTML = renderIcon(getBossIconName(floor), { size: 24 });
-  el.bossFloorTag.textContent = `F${floor}`;
+  el.bossFloorTag.textContent = ascensionTier > 0 ? `F${floor}·T${ascensionTier}` : `F${floor}`;
   el.bossName.textContent = boss.name;
   el.bossHpText.textContent = `${boss.hp.toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
 
+  const isPhase2 = (boss.phase || 1) >= 2;
+  const armorCount = boss.armor || 0;
+  if (el.bossRow) {
+    el.bossRow.classList.toggle('is-phase2', isPhase2);
+  }
+  if (el.bossPhaseTag) {
+    el.bossPhaseTag.classList.toggle('is-hidden', !isPhase2);
+    el.bossPhaseTag.textContent = 'P2';
+  }
+  if (el.bossArmorTag) {
+    el.bossArmorTag.classList.toggle('is-hidden', armorCount <= 0);
+    if (armorCount > 0) {
+      el.bossArmorTag.innerHTML = `${renderIcon('armor', { size: 10 })}<span>${armorCount}</span>`;
+    }
+  }
+
   const hpPct = Math.max(0, Math.min(100, (boss.hp / Math.max(1, boss.maxHp)) * 100));
   el.bossHpFill.style.width = `${hpPct.toFixed(1)}%`;
+  el.bossHpFill.classList.toggle('is-armored', armorCount > 0);
+  el.bossHpFill.classList.toggle('is-phase2', isPhase2 && armorCount <= 0);
 
   el.bossIntent.classList.remove('is-danger', 'is-stunned');
   if (!boss.ability || boss.cooldown <= 0) {
     el.bossIntent.textContent = 'Warm-up';
   } else {
-    const nextType =
-      boss.ability === 'alternate'
-        ? (boss.castCount + 1) % 2 === 1
-          ? 'freeze'
-          : 'stone'
-        : boss.ability;
-    const iconName = nextType === 'stone' ? 'stone' : 'frost';
-    el.bossIntent.innerHTML = `${renderIcon(iconName, { size: 12 })}<span>${boss.movesUntilCast}mv</span>`;
-    if (boss.movesUntilCast <= 1) {
+    const teleType = questRun.telegraph?.type || boss.ability;
+    const iconName =
+      teleType === 'stone' ? 'stone' :
+      teleType === 'scorch' ? 'scorch' :
+      teleType === 'scramble' ? 'scramble' :
+      teleType === 'slime' ? 'boss_slime' :
+      teleType === 'alternate' ? ((boss.castCount + 1) % 2 === 1 ? 'frost' : 'stone') :
+      'frost';
+    const countLabel = questRun.telegraph ? 'NEXT!' : `${boss.movesUntilCast}mv`;
+    el.bossIntent.innerHTML = `${renderIcon(iconName, { size: 12 })}<span>${countLabel}</span>`;
+    if (boss.movesUntilCast <= 1 || questRun.telegraph) {
       el.bossIntent.classList.add('is-danger');
     } else if (boss.movesUntilCast > boss.cooldown) {
       el.bossIntent.classList.add('is-stunned');
@@ -840,7 +1052,7 @@ function updateQuestHud() {
   if (!relics || relics.length === 0) {
     const empty = document.createElement('span');
     empty.className = 'relic-chip-empty';
-    empty.textContent = 'Beat boss to draft a Relic';
+    empty.textContent = 'Merge on 2x Weakpoint for Crit';
     el.questRelicStrip.appendChild(empty);
   } else {
     for (const r of relics) {
@@ -853,6 +1065,8 @@ function updateQuestHud() {
       el.questRelicStrip.appendChild(chip);
     }
   }
+
+  renderTacticalBoardLayer();
 }
 
 function updateStageVisibility() {
@@ -987,7 +1201,12 @@ function updateHUD() {
 
 function updatePowerUpDock() {
   if (!gameState) return;
-  const { undo, swap, hammer } = gameState.charges;
+  const undo = gameState.charges.undo || 0;
+  const swap = gameState.charges.swap || 0;
+  const hammer = gameState.charges.hammer || 0;
+  const dbl = gameState.charges.double || 0;
+  const smelt = gameState.charges.smelt || 0;
+
   const battleLocked = gameState.mode === 'battle' && battle.phase !== 'playing';
   const questDraftLocked = gameState.mode === 'quest' && Boolean(questRun?.pendingDraft);
   const locked = battleLocked || questDraftLocked;
@@ -995,19 +1214,34 @@ function updatePowerUpDock() {
   el.puUndoCount.textContent = String(undo);
   el.puSwapCount.textContent = String(swap);
   el.puHammerCount.textContent = String(hammer);
+  if (el.puDoubleCount) el.puDoubleCount.textContent = String(dbl);
+  if (el.puSmeltCount) el.puSmeltCount.textContent = String(smelt);
+
+  const canHammer =
+    gameState.tiles.length > 1 ||
+    gameState.tiles.some((t) => isFrozenTile(t) || isScorchedTile(t));
+  const canDouble = gameState.tiles.some((t) => !isStoneTile(t) && t.value <= 512);
+  const canSmelt =
+    gameState.tiles.some((t) => isStoneTile(t) || isFrozenTile(t) || isScorchedTile(t)) ||
+    (gameState.tiles.some((t) => !isStoneTile(t) && t.value === 2) && gameState.tiles.length >= 2);
 
   el.puUndo.disabled = locked || undo <= 0 || gameState.undoStack.length === 0;
   el.puSwap.disabled = locked || swap <= 0 || gameState.tiles.length < 2;
-  el.puHammer.disabled =
-    locked ||
-    hammer <= 0 ||
-    (gameState.tiles.length <= 1 && !gameState.tiles.some((t) => isFrozenTile(t)));
+  el.puHammer.disabled = locked || hammer <= 0 || !canHammer;
+  if (el.puDouble) el.puDouble.disabled = locked || dbl <= 0 || !canDouble;
+  if (el.puSmelt) el.puSmelt.disabled = locked || smelt <= 0 || !canSmelt;
 
   el.puSwap.classList.toggle('is-armed', activePowerUp === 'swap');
   el.puHammer.classList.toggle('is-armed', activePowerUp === 'hammer');
+  if (el.puDouble) el.puDouble.classList.toggle('is-armed', activePowerUp === 'double');
 
   el.board.classList.toggle('mode-swap', activePowerUp === 'swap');
   el.board.classList.toggle('mode-hammer', activePowerUp === 'hammer');
+  el.board.classList.toggle('mode-double', activePowerUp === 'double');
+
+  if (gameState.mode !== 'quest') {
+    renderTacticalBoardLayer();
+  }
 }
 
 function updateStatusBanner() {
@@ -1034,8 +1268,17 @@ function updateStatusBanner() {
     el.statusBadge.textContent = 'HAMMER';
     el.statusText.textContent =
       gameState.mode === 'battle' || gameState.mode === 'quest'
-        ? 'Tap a Stone/tile to smash, or Frozen tile to melt ice.'
+        ? 'Tap a Stone/tile to smash, or Frozen/Scorched tile to clear.'
         : 'Tap any tile to shatter it off the board.';
+    el.btnCancelPowerup.classList.remove('is-hidden');
+    return;
+  }
+
+  if (activePowerUp === 'double') {
+    el.statusBanner.classList.add('is-targeting');
+    el.statusBadge.classList.remove('is-hidden');
+    el.statusBadge.textContent = 'x2 FORGE';
+    el.statusText.textContent = 'Tap any tile (up to 512) to double its value.';
     el.btnCancelPowerup.classList.remove('is-hidden');
     return;
   }
@@ -1049,8 +1292,20 @@ function updateStatusBanner() {
 
   if (gameState.mode === 'quest' && questRun) {
     el.statusBadge.classList.remove('is-hidden');
-    el.statusBadge.textContent = `FLOOR ${questRun.floor}`;
-    el.statusText.textContent = 'Multi-merge or 64+ stuns Boss (+2mv).';
+    if (questRun.lockedDirection) {
+      el.statusBanner.classList.add('is-targeting-hammer');
+      el.statusBadge.textContent = `NO ${questRun.lockedDirection.toUpperCase()}`;
+      el.statusText.textContent = `Boss locked ${questRun.lockedDirection.toUpperCase()} for 1 move.`;
+    } else if (questRun.telegraph) {
+      el.statusBadge.textContent = 'WARNING';
+      el.statusText.textContent = 'Dodge cell or Stun Boss now!';
+    } else if ((questRun.boss.armor || 0) > 0) {
+      el.statusBadge.textContent = `ARMOR ${questRun.boss.armor}`;
+      el.statusText.textContent = 'Hit 2x or 64+ merge to crack Armor.';
+    } else {
+      el.statusBadge.textContent = `FLOOR ${questRun.floor}`;
+      el.statusText.textContent = 'Hit 2x for Crit; multi-merge stuns.';
+    }
   } else if (gameState.mode === 'battle') {
     el.statusBadge.classList.remove('is-hidden');
     el.statusBadge.textContent = battle.roomCode ? `ROOM ${battle.roomCode}` : '1v1';
@@ -1292,10 +1547,26 @@ function startOrResumeQuestRun({ forceNew = false } = {}) {
     questRun = profileStore.activeQuestRun;
     gameState = questRun.boardState;
   } else {
-    questRun = createQuestRun(profileStore.profile.upgrades);
+    const offerings = [...selectedOfferings];
+    const cost = getOfferingsCost(offerings);
+    if (cost > 0) {
+      const spend = profileStore.spendShards(cost);
+      if (!spend.ok) {
+        showToast('Not enough Shards for selected Offerings');
+        return;
+      }
+    }
+    questRun = createQuestRun(profileStore.profile.upgrades, undefined, {
+      ascensionTier: selectedAscension,
+      offerings
+    });
+    selectedOfferings.clear();
     gameState = questRun.boardState;
     profileStore.recordStat('runsPlayed', 1, { mode: 'add' });
     profileStore.setActiveQuestRun(questRun, { immediate: true });
+    if (offerings.length > 0) {
+      showToast(`Forge Offerings active (-${cost} sh)`);
+    }
   }
 
   questPhase = 'playing';
@@ -1815,6 +2086,21 @@ function handleSlide(direction) {
   if (gameState.mode === 'quest' && (questPhase !== 'playing' || !questRun || questRun.pendingDraft)) return;
   if (activePowerUp) cancelPowerUpMode();
 
+  // Boss Phase 2 Swipe Lock check (Iron Sentinel / Obsidian King)
+  if (gameState.mode === 'quest' && questRun?.lockedDirection === direction) {
+    bumpBoard(direction);
+    sound.playBump(0);
+    triggerHaptic([14, 14]);
+    particles.spawnPopup(particles.width / 2, particles.height / 2, `NO ${direction.toUpperCase()}!`, {
+      color: '#FFFFFF',
+      bg: '#B42C24',
+      size: 14,
+      rise: 28,
+      duration: 720
+    });
+    return;
+  }
+
   const result = slideBoard(gameState, direction);
   if (!result.moved) {
     bumpBoard(direction);
@@ -1829,6 +2115,23 @@ function handleSlide(direction) {
   persistCurrentState();
 
   sound.playSlide(0);
+
+  if (result.burnedTiles?.length > 0) {
+    scheduleCleanup(() => {
+      for (const bt of result.burnedTiles) {
+        const { x, y } = getTileCenterOnCanvas(bt.row, bt.col);
+        particles.burst(x, y, 32, { count: 14, smash: true });
+        particles.spawnPopup(x, y - 14, 'SCORCHED /2', {
+          color: '#FFFFFF',
+          bg: '#B42C24',
+          size: 12.5,
+          rise: 28,
+          duration: 780
+        });
+      }
+    }, 125);
+  }
+
   if (result.merges.length > 0) {
     if (gameState.mode !== 'quest') {
       popScoreDelta(result.scoreGain);
@@ -1899,19 +2202,81 @@ function handleSlide(direction) {
         });
         particles.fireBossBeams(pts, { damage: qEvents.damage, isCrit: qEvents.isCrit });
         triggerBossHitAnim(qEvents.isCrit);
+
+        const mid = particles.width / 2;
+        if (qEvents.weakpointHit) {
+          particles.spawnPopup(mid, 52, 'WEAKPOINT CRIT!', {
+            color: '#141311',
+            bg: '#DFAA3B',
+            size: 14,
+            rise: 34,
+            duration: 860
+          });
+        } else if (qEvents.scorchCounter) {
+          particles.spawnPopup(mid, 52, 'EMBER COUNTER +40%', {
+            color: '#FAF7F0',
+            bg: '#B83D1B',
+            size: 13.5,
+            rise: 32,
+            duration: 820
+          });
+        }
+        if (qEvents.armorShattered) {
+          particles.spawnPopup(mid, 78, `ARMOR SHATTERED +${qEvents.armorShatterBonus}`, {
+            color: '#FAF7F0',
+            bg: '#146682',
+            size: 14,
+            rise: 36,
+            duration: 940
+          });
+          triggerBoardJuice(4, 256, true);
+        }
       }, 95);
 
-      if (qEvents.isCrit && !qEvents.bossDefeated) {
+      if (qEvents.armorShattered) {
+        sound.playArmorShatter(0.08);
+      } else if (qEvents.weakpointHit && !qEvents.bossDefeated) {
+        sound.playWeakpointCrit(0.05);
+      } else if (qEvents.isCrit && !qEvents.bossDefeated) {
         sound.playBossCrit(0.09);
       }
     }
 
-    if (qEvents.cleansedIce > 0 || qEvents.cleansedStone > 0) {
+    if (qEvents.interrupted) {
+      sound.playInterrupt(0.06);
+      scheduleCleanup(() => {
+        particles.spawnPopup(particles.width / 2, 34, 'INTERRUPTED!', {
+          color: '#141311',
+          bg: '#DFAA3B',
+          size: 14,
+          rise: 30,
+          duration: 840
+        });
+      }, 115);
+    }
+
+    if (qEvents.phase2Triggered) {
+      sound.playBossPhase2(0.14);
+      triggerHaptic([20, 18, 28]);
+      showToast(`Phase 2: ${qEvents.phase2Name}!`, { duration: 2400 });
+      scheduleCleanup(() => {
+        triggerBoardJuice(3, 128, true);
+        particles.spawnPopup(particles.width / 2, particles.height * 0.36, `PHASE 2: ${qEvents.phase2Name}`, {
+          color: '#FFFFFF',
+          bg: '#B42C24',
+          size: 14.5,
+          rise: 36,
+          duration: 1050
+        });
+      }, 140);
+    }
+
+    if (qEvents.cleansedIce > 0 || qEvents.cleansedStone > 0 || qEvents.cleansedScorch > 0) {
       scheduleCleanup(() => {
         renderTilesFull();
         const mid = particles.width / 2;
-        if (qEvents.cleansedIce > 0) {
-          particles.spawnPopup(mid, 56, 'ICE MELTED', {
+        if (qEvents.cleansedIce > 0 || qEvents.cleansedScorch > 0) {
+          particles.spawnPopup(mid, 56, 'HAZARDS CLEARED', {
             color: '#FAF7F0',
             bg: '#B83D1B',
             size: 13,
@@ -1941,40 +2306,92 @@ function handleSlide(direction) {
           rise: 30,
           duration: 820
         });
-      } else if (qEvents.bossHazard.tile) {
-        const hz = qEvents.bossHazard;
+      } else if (qEvents.bossHazard.dodged) {
+        sound.playInterrupt(0.05);
+        particles.spawnPopup(particles.width / 2, 48, 'DODGED!', {
+          color: '#FAF7F0',
+          bg: '#226E47',
+          size: 14.5,
+          rise: 32,
+          duration: 860
+        });
+      } else if (Array.isArray(qEvents.bossHazard.strikes) && qEvents.bossHazard.strikes.length > 0) {
+        const strikes = qEvents.bossHazard.strikes;
         scheduleCleanup(() => {
           sound.playAttackHit(0);
           triggerHaptic([20, 18, 20]);
-          if (hz.type === 'stone') {
-            const node = createTileElement(hz.tile);
-            node.classList.add('is-new-instant');
-            el.tileLayer.appendChild(node);
-            tileElements.set(hz.tile.id, node);
-            const { x, y } = getTileCenterOnCanvas(hz.tile.row, hz.tile.col);
-            particles.burst(x, y, 4, { count: 16, smash: true });
-            particles.spawnPopup(x, y - 16, 'BOSS STONE', {
-              color: '#FAF7F0',
-              bg: '#4B4640',
-              size: 13,
-              rise: 30,
-              duration: 820
-            });
-          } else if (hz.type === 'freeze') {
-            const node = tileElements.get(hz.tile.id);
-            if (node) syncTileDecorations(node, hz.tile);
-            const { x, y } = getTileCenterOnCanvas(hz.tile.row, hz.tile.col);
-            particles.spawnRing(x, y, 2, { maxRadius: 52, lineWidth: 3 });
-            particles.spawnPopup(x, y - 16, 'BOSS FREEZE', {
-              color: '#F0F9FF',
-              bg: '#146682',
-              size: 13,
-              rise: 30,
-              duration: 820
-            });
+          let needsFullSync = false;
+          for (const st of strikes) {
+            if (!st.tile) continue;
+            const { x, y } = getTileCenterOnCanvas(st.tile.row, st.tile.col);
+            if (st.type === 'stone') {
+              const node = createTileElement(st.tile);
+              node.classList.add('is-new-instant');
+              el.tileLayer.appendChild(node);
+              tileElements.set(st.tile.id, node);
+              particles.burst(x, y, 4, { count: 16, smash: true });
+              particles.spawnPopup(x, y - 16, 'BOSS STONE', {
+                color: '#FAF7F0',
+                bg: '#4B4640',
+                size: 13,
+                rise: 30,
+                duration: 820
+              });
+            } else if (st.type === 'slime') {
+              const node = createTileElement(st.tile);
+              node.classList.add('is-new-instant');
+              el.tileLayer.appendChild(node);
+              tileElements.set(st.tile.id, node);
+              particles.burst(x, y, 2, { count: 12 });
+              particles.spawnPopup(x, y - 14, 'OOZE SPLIT', {
+                color: '#FAF7F0',
+                bg: '#226E47',
+                size: 12.5,
+                rise: 28,
+                duration: 780
+              });
+            } else if (st.type === 'freeze') {
+              const node = tileElements.get(st.tile.id);
+              if (node) syncTileDecorations(node, st.tile);
+              particles.spawnRing(x, y, 2, { maxRadius: 52, lineWidth: 3 });
+              particles.spawnPopup(x, y - 16, 'FROZEN', {
+                color: '#F0F9FF',
+                bg: '#146682',
+                size: 13,
+                rise: 30,
+                duration: 820
+              });
+            } else if (st.type === 'scorch') {
+              const node = tileElements.get(st.tile.id);
+              if (node) syncTileDecorations(node, st.tile);
+              particles.burst(x, y, 32, { count: 14 });
+              particles.spawnPopup(x, y - 16, 'SCORCHED (2mv)', {
+                color: '#FFFFFF',
+                bg: '#B83D1B',
+                size: 12.5,
+                rise: 30,
+                duration: 840
+              });
+            } else if (st.type === 'scramble') {
+              needsFullSync = true;
+              particles.spawnPopup(particles.width / 2, particles.height / 2, 'VOID SCRAMBLE', {
+                color: '#141311',
+                bg: '#DFAA3B',
+                size: 13.5,
+                rise: 32,
+                duration: 840
+              });
+            }
+          }
+          if (needsFullSync) {
+            renderTilesFull();
           }
         }, 160);
       }
+    }
+
+    if (qEvents.lockedDirection) {
+      showToast(`Boss locked ${qEvents.lockedDirection.toUpperCase()} for 1 move!`, { duration: 2000 });
     }
 
     if (qEvents.phoenixSaved) {
@@ -1999,6 +2416,9 @@ function handleSlide(direction) {
       profileStore.grantShards(qEvents.shardsReward);
       awardHeroXp(qEvents.xpReward);
       profileStore.recordStat('bestFloor', questRun.floor);
+      if (qEvents.crownVictory && (questRun.ascensionTier || 0) > 0) {
+        profileStore.recordStat('bestAscension', questRun.ascensionTier);
+      }
       profileStore.setActiveQuestRun(questRun, { immediate: true });
       updateHUD();
 
@@ -2109,6 +2529,45 @@ function handleUndoAction() {
   updateHUD();
 }
 
+function handleSmeltAction() {
+  if (!gameState) return;
+  if (gameState.mode === 'battle' && battle.phase !== 'playing') return;
+  if (gameState.mode === 'quest' && questRun?.pendingDraft) return;
+  if (activePowerUp) cancelPowerUpMode();
+  sound.unlock();
+
+  const res = useSmelt(gameState);
+  if (!res.ok) {
+    showToast(
+      res.reason === 'no_charges'
+        ? 'No Smelt charges left'
+        : 'No hazards or 2-tiles to smelt right now'
+    );
+    return;
+  }
+
+  hideOverlay();
+  for (const t of [...res.removedTwos, ...res.removedStones]) {
+    const { x, y } = getTileCenterOnCanvas(t.row, t.col);
+    particles.burst(x, y, 32, { count: 14, smash: true });
+  }
+  particles.spawnPopup(particles.width / 2, particles.height * 0.44, 'FORGE SMELT!', {
+    color: '#FAF7F0',
+    bg: '#B83D1B',
+    size: 16,
+    rise: 38,
+    duration: 920
+  });
+  triggerBoardJuice(3, 128, true);
+  sound.playSmelt(0);
+  triggerHaptic([14, 18, 16]);
+
+  renderTilesFull();
+  persistCurrentState();
+  broadcastBattleState();
+  updateHUD();
+}
+
 function toggleTargetingPowerUp(type) {
   if (!gameState) return;
   if (gameState.mode === 'battle' && battle.phase !== 'playing') return;
@@ -2125,11 +2584,18 @@ function toggleTargetingPowerUp(type) {
     return;
   }
 
-  if (type === 'swap' && (gameState.charges.swap <= 0 || gameState.tiles.length < 2)) return;
+  if (type === 'swap' && ((gameState.charges.swap || 0) <= 0 || gameState.tiles.length < 2)) return;
   if (
     type === 'hammer' &&
-    (gameState.charges.hammer <= 0 ||
-      (gameState.tiles.length <= 1 && !gameState.tiles.some((t) => isFrozenTile(t))))
+    ((gameState.charges.hammer || 0) <= 0 ||
+      (gameState.tiles.length <= 1 && !gameState.tiles.some((t) => isFrozenTile(t) || isScorchedTile(t))))
+  ) {
+    return;
+  }
+  if (
+    type === 'double' &&
+    ((gameState.charges.double || 0) <= 0 ||
+      !gameState.tiles.some((t) => !isStoneTile(t) && t.value <= 512))
   ) {
     return;
   }
@@ -2146,6 +2612,60 @@ function toggleTargetingPowerUp(type) {
 function handleTileClick(tileId) {
   if (!activePowerUp || !gameState) return;
   sound.unlock();
+
+  if (activePowerUp === 'double') {
+    const targetTile = gameState.tiles.find((t) => t.id === tileId);
+    if (!targetTile) return;
+
+    const { x, y } = getTileCenterOnCanvas(targetTile.row, targetTile.col);
+    const res = useDouble(gameState, tileId);
+    if (!res.ok) {
+      if (res.reason === 'stone_tile') {
+        showToast('Cannot double a Stone blocker');
+      } else if (res.reason === 'too_high') {
+        showToast('x2 Forge works on tiles up to 512');
+      }
+      return;
+    }
+
+    const node = tileElements.get(tileId);
+    if (node) {
+      syncTileDecorations(node, res.tile);
+      applyTileGeometry(node, res.tile);
+      node.classList.remove('is-doubled');
+      void node.offsetWidth;
+      node.classList.add('is-doubled');
+      scheduleCleanup(() => node.classList.remove('is-doubled'), 320);
+    }
+
+    particles.burst(x, y, res.newValue, { count: 22, power: 1.35 });
+    particles.spawnRing(x, y, 2048, { maxRadius: 64, lineWidth: 2.6 });
+    particles.spawnPopup(x, y - 16, `x2 -> ${res.newValue}`, {
+      color: '#141311',
+      bg: '#DFAA3B',
+      size: 14,
+      rise: 34,
+      duration: 840
+    });
+    sound.playDouble(0);
+    triggerHaptic([12, 16, 12]);
+
+    cancelPowerUpMode();
+    persistCurrentState();
+    broadcastBattleState();
+    updateHUD();
+
+    if (res.gameOver && gameState.mode === 'quest') {
+      if (hasAnyPowerUp(gameState)) {
+        setTimeout(() => showOverlay('quest_gameover'), 240);
+      } else {
+        setTimeout(() => finalizeQuestRun(), 240);
+      }
+    } else if (res.gameOver && gameState.mode !== 'battle') {
+      setTimeout(() => showOverlay('gameover'), 240);
+    }
+    return;
+  }
 
   if (activePowerUp === 'hammer') {
     const targetTile = gameState.tiles.find((t) => t.id === tileId);
@@ -2167,6 +2687,17 @@ function handleTileClick(tileId) {
       particles.spawnPopup(x, y - 14, 'ICE BROKEN', {
         color: '#F0F9FF',
         bg: '#146682',
+        size: 13,
+        rise: 30,
+        duration: 720
+      });
+    } else if (res.quenched) {
+      const node = tileElements.get(tileId);
+      if (node) syncTileDecorations(node, res.quenched);
+      particles.burst(x, y, 32, { count: 18, smash: true });
+      particles.spawnPopup(x, y - 14, 'SCORCH QUENCHED', {
+        color: '#FAF7F0',
+        bg: '#B83D1B',
         size: 13,
         rise: 30,
         duration: 720
@@ -2532,6 +3063,8 @@ function initInputs() {
   el.puUndo.addEventListener('click', () => handleUndoAction());
   el.puSwap.addEventListener('click', () => toggleTargetingPowerUp('swap'));
   el.puHammer.addEventListener('click', () => toggleTargetingPowerUp('hammer'));
+  if (el.puDouble) el.puDouble.addEventListener('click', () => toggleTargetingPowerUp('double'));
+  if (el.puSmelt) el.puSmelt.addEventListener('click', () => handleSmeltAction());
 
   // Tile click for Swap / Hammer targeting
   el.tileLayer.addEventListener('click', (e) => {
@@ -2679,6 +3212,12 @@ function initInputs() {
     } else if (key === 'c') {
       e.preventDefault();
       toggleTargetingPowerUp('hammer');
+    } else if (key === 'v') {
+      e.preventDefault();
+      toggleTargetingPowerUp('double');
+    } else if (key === 'b') {
+      e.preventDefault();
+      handleSmeltAction();
     } else if (key === 'r' && activeMode !== 'battle' && activeMode !== 'quest') {
       e.preventDefault();
       startFreshGame(activeMode);

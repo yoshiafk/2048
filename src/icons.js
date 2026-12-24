@@ -27,6 +27,24 @@ const ICON_PATHS = {
     '<polygon points="6 3.5 14 3.5 17.5 8.5 15 16.5 5 16.5 2.5 9" fill="currentColor" fill-opacity="0.2"/><path d="M6 3.5 8.5 9.5 5 16.5"/><path d="M8.5 9.5 17.5 8.5"/>',
   cloud:
     '<path d="M6 15.5h8.5a3 3 0 0 0 .4-5.97A4.5 4.5 0 0 0 6.2 8.2 3.3 3.3 0 0 0 6 15.5Z" fill="currentColor" fill-opacity="0.14"/>',
+  double:
+    '<path d="m4.5 11 5.5-5.5 5.5 5.5"/><path d="m4.5 15.5 5.5-5.5 5.5 5.5"/>',
+  smelt:
+    '<path d="M10 2.5c1 2.2-.3 3.8-1.5 5-1 1-2.5 2.2-2.5 4.3a4 4 0 0 0 8 0c0-2.4-1.4-4-2.2-5.3-.3 1-1 1.6-1.5 1.6.9-1.7 1-3.7-.3-5.6Z" fill="currentColor" fill-opacity="0.22"/><line x1="3.5" y1="17.5" x2="16.5" y2="17.5"/>',
+  weakpoint:
+    '<circle cx="10" cy="10" r="5.5"/><circle cx="10" cy="10" r="1.5" fill="currentColor" stroke="none"/><line x1="10" y1="2" x2="10" y2="5.5"/><line x1="10" y1="14.5" x2="10" y2="18"/><line x1="2" y1="10" x2="5.5" y2="10"/><line x1="14.5" y1="10" x2="18" y2="10"/>',
+  armor:
+    '<path d="M10 2.5 16.5 5v4.8c0 3.7-2.6 6.4-6.5 7.7-3.9-1.3-6.5-4-6.5-7.7V5L10 2.5Z" fill="currentColor" fill-opacity="0.25"/><path d="M6.5 8.5h7"/>',
+  scorch:
+    '<path d="M10.4 2.5c.8 2.4-.5 4.2-1.9 5.5-1.1 1-2.5 2.4-2.5 4.6a4 4 0 0 0 8 0c0-2.6-1.5-4.3-2.4-5.7-.3 1.1-1 1.7-1.6 1.7 1.1-1.9 1.2-4.1.4-6.1Z" fill="currentColor" fill-opacity="0.28"/>',
+  scramble:
+    '<path d="M4 7h10l-2.5-2.5"/><path d="M16 13H6l2.5 2.5"/>',
+  lock:
+    '<rect x="4.5" y="9" width="11" height="8" rx="1.8" fill="currentColor" fill-opacity="0.18"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/>',
+  ascension:
+    '<path d="m5 14.5 5-4 5 4"/><path d="m5 9.5 5-4 5 4"/>',
+  offering:
+    '<path d="M5 4h10l-1.5 6a3.5 3.5 0 0 1-7 0L5 4Z" fill="currentColor" fill-opacity="0.2"/><line x1="10" y1="13.5" x2="10" y2="17"/><line x1="6.5" y1="17" x2="13.5" y2="17"/>',
 
   // Boss Crests
   boss_slime:

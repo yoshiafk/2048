@@ -81,7 +81,7 @@ function sanitizeName(raw) {
 }
 
 function sanitizeUpgrades(raw) {
-  const clamp = (v) => Math.max(0, Math.min(5, Math.floor(Number(v) || 0)));
+  const clamp = (v) => Math.max(0, Math.min(10, Math.floor(Number(v) || 0)));
   return {
     power: clamp(raw?.power),
     fortune: clamp(raw?.fortune),
@@ -97,7 +97,8 @@ function sanitizeStats(raw) {
     dailyStreak: pos(raw?.dailyStreak),
     battleWins: pos(raw?.battleWins),
     bestFloor: pos(raw?.bestFloor),
-    runsPlayed: pos(raw?.runsPlayed)
+    runsPlayed: pos(raw?.runsPlayed),
+    bestAscension: Math.min(5, pos(raw?.bestAscension))
   };
 }
 

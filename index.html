@@ -127,6 +127,22 @@
             </div>
           </div>
 
+          <div id="quest-ascension-row" class="quest-ascension-row is-hidden">
+            <div class="ascension-label-wrap">
+              <span class="lobby-label">Ascension</span>
+              <span id="ascension-bonus-text" class="ascension-bonus-text">Standard</span>
+            </div>
+            <div id="ascension-pills" class="ascension-pills" role="group" aria-label="Ascension Tier"></div>
+          </div>
+
+          <div id="quest-offerings-block" class="quest-offerings-block">
+            <div class="shrine-header">
+              <span class="lobby-label">Pre-Run Offerings</span>
+              <span id="offerings-cost-hint" class="shrine-hint">Optional boost</span>
+            </div>
+            <div id="quest-offerings-list" class="offerings-grid"></div>
+          </div>
+
           <div class="quest-cta-group">
             <button id="btn-quest-start" class="btn-primary lobby-cta" type="button">
               Start Quest Run
@@ -137,7 +153,7 @@
           </div>
 
           <div class="shrine-header">
-            <span class="lobby-label">Permanent Shrine Upgrades</span>
+            <span id="shrine-title-label" class="lobby-label">Shrine Upgrades</span>
             <span class="shrine-hint">Cloud saved</span>
           </div>
 
@@ -154,16 +170,21 @@
           </div>
           <div class="boss-info">
             <div class="boss-top-row">
-              <span id="boss-name" class="boss-name">Tile Slime</span>
+              <div class="boss-name-wrap">
+                <span id="boss-name" class="boss-name">Tile Slime</span>
+                <span id="boss-phase-tag" class="boss-phase-tag is-hidden">P2</span>
+                <span id="boss-armor-tag" class="boss-armor-tag is-hidden"></span>
+              </div>
               <span id="boss-hp-text" class="boss-hp-text">150 / 150</span>
             </div>
             <div class="boss-hp-track">
               <div id="boss-hp-fill" class="boss-hp-fill" style="width: 100%"></div>
+              <div class="boss-hp-notch" aria-hidden="true"></div>
             </div>
             <div id="quest-relic-strip" class="relic-strip" aria-label="Active relics"></div>
           </div>
           <div class="boss-right">
-            <span id="boss-intent" class="boss-intent">Warm-up</span>
+            <span id="boss-intent" class="boss-intent">5mv</span>
             <button id="btn-quest-camp" class="leave-btn" type="button">Camp</button>
           </div>
         </div>
@@ -297,6 +318,7 @@
             <div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div>
           </div>
 
+          <div id="board-tactical-layer" class="board-tactical-layer" aria-hidden="true"></div>
           <div id="tile-layer" class="tile-layer"></div>
           <canvas id="particle-canvas" class="particle-canvas" aria-hidden="true"></canvas>
 
@@ -318,57 +340,70 @@
         </div>
       </section>
 
-      <!-- Tactile Power-Up Keycap Dock -->
-      <section id="powerup-dock" class="powerup-dock" aria-label="Power-ups">
-        <button id="pu-undo" class="powerup-key" type="button" data-powerup="undo" aria-label="Undo last move">
+      <!-- 5-Keycap Tactile Power-Up Dock -->
+      <section id="powerup-dock" class="powerup-dock powerup-dock-5" aria-label="Power-ups">
+        <button id="pu-undo" class="powerup-key" type="button" data-powerup="undo" aria-label="Undo last move (Z)">
           <span class="pu-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 14 4 9l5-5"/>
               <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>
             </svg>
           </span>
-          <span class="pu-meta">
-            <span class="pu-name">Undo</span>
-            <span class="pu-keyhint">Z</span>
-          </span>
+          <span class="pu-name">Undo</span>
           <span id="pu-undo-count" class="pu-count">3</span>
         </button>
 
-        <button id="pu-swap" class="powerup-key" type="button" data-powerup="swap" aria-label="Swap two tiles">
+        <button id="pu-swap" class="powerup-key" type="button" data-powerup="swap" aria-label="Swap two tiles (X)">
           <span class="pu-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m16 3 4 4-4 4"/>
               <path d="M20 7H4"/>
               <path d="m8 21-4-4 4-4"/>
               <path d="M4 17h16"/>
             </svg>
           </span>
-          <span class="pu-meta">
-            <span class="pu-name">Swap</span>
-            <span class="pu-keyhint">X</span>
-          </span>
+          <span class="pu-name">Swap</span>
           <span id="pu-swap-count" class="pu-count">2</span>
         </button>
 
-        <button id="pu-hammer" class="powerup-key" type="button" data-powerup="hammer" aria-label="Hammer smash a tile or break ice">
+        <button id="pu-hammer" class="powerup-key" type="button" data-powerup="hammer" aria-label="Hammer smash a tile or clear ice/scorch (C)">
           <span class="pu-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9"/>
               <path d="m18 15 4-4"/>
               <path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>
             </svg>
           </span>
-          <span class="pu-meta">
-            <span class="pu-name">Hammer</span>
-            <span class="pu-keyhint">C</span>
-          </span>
+          <span class="pu-name">Hammer</span>
           <span id="pu-hammer-count" class="pu-count">1</span>
+        </button>
+
+        <button id="pu-double" class="powerup-key" type="button" data-powerup="double" aria-label="Double any tile up to 512 (V)">
+          <span class="pu-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m4.5 11 5.5-5.5 5.5 5.5"/>
+              <path d="m4.5 15.5 5.5-5.5 5.5 5.5"/>
+            </svg>
+          </span>
+          <span class="pu-name">x2 Forge</span>
+          <span id="pu-double-count" class="pu-count">1</span>
+        </button>
+
+        <button id="pu-smelt" class="powerup-key" type="button" data-powerup="smelt" aria-label="Smelt all 2-tiles and board hazards (B)">
+          <span class="pu-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 2.5c1 2.2-.3 3.8-1.5 5-1 1-2.5 2.2-2.5 4.3a4 4 0 0 0 8 0c0-2.4-1.4-4-2.2-5.3-.3 1-1 1.6-1.5 1.6.9-1.7 1-3.7-.3-5.6Z"/>
+              <line x1="3.5" y1="17.5" x2="16.5" y2="17.5"/>
+            </svg>
+          </span>
+          <span class="pu-name">Smelt</span>
+          <span id="pu-smelt-count" class="pu-count">1</span>
         </button>
       </section>
     </main>
 
     <footer class="app-footer">
-      <p class="footer-keys">Arrows / WASD &middot; Z Undo &middot; X Swap &middot; C Hammer</p>
+      <p class="footer-keys">WASD / Arrows &middot; Z Undo &middot; X Swap &middot; C Hammer &middot; V x2 &middot; B Smelt</p>
       <span id="offline-indicator" class="offline-indicator" title="Ready for offline play">Offline ready</span>
     </footer>
   </div>
@@ -445,12 +480,12 @@
 
         <div class="rule-list">
           <div class="rule-item">
-            <div class="rule-tag">Quest Roguelike</div>
-            <p>Every merge attacks the Floor Boss. Multi-merges and <code>64+</code> joins deal bonus damage and <strong>Stun</strong> the boss (+2 moves). Beat each boss to draft <strong>1 of 3 Relics</strong> and earn <strong>Shards</strong> for permanent Shrine upgrades.</p>
+            <div class="rule-tag">Tactical Boss Fights &amp; Endgame</div>
+            <p>Merge on the brass <strong>Weakpoint (2x)</strong> cell for Critical hits and to shatter <strong>Boss Armor</strong>. Bosses telegraph danger cells 1 turn early: dodge them or land a multi-merge / <code>64+</code> to <strong>Interrupt</strong>. After Shrine Lv.5, unlock <strong>Overforge Lv.10</strong>, Pre-Run Offerings, and <strong>Ascension Tiers</strong>.</p>
           </div>
           <div class="rule-item">
-            <div class="rule-tag">Undo (Z) &middot; Swap (X) &middot; Hammer (C)</div>
-            <p><strong>Undo</strong> reverts your last move. <strong>Swap</strong> trades two tiles. <strong>Hammer</strong> smashes tiles or Stones and melts Frozen ice without destroying your tile.</p>
+            <div class="rule-tag">5 Forge Power-Ups (Z &middot; X &middot; C &middot; V &middot; B)</div>
+            <p><strong>Undo</strong> rewinds 1 move. <strong>Swap</strong> trades two tiles. <strong>Hammer</strong> smashes tiles/Stones or clears Ice/Scorch. <strong>x2 Forge</strong> doubles a tile (up to 512). <strong>Smelt</strong> clears every board hazard and all <code>2</code>-tiles in one blast.</p>
           </div>
           <div class="rule-item">
             <div class="rule-tag">Battle 1v1 &amp; Daily Challenge</div>
@@ -458,7 +493,7 @@
           </div>
         </div>
 
-        <p class="modal-footnote"><strong>Cloud Save:</strong> All XP, Shards, Shrine Upgrades, and mid-run Quest progress auto-save to Neon Postgres with no account required.</p>
+        <p class="modal-footnote"><strong>Cloud Save:</strong> All XP, Shards, Overforge Upgrades, Ascension Tiers, and mid-run Quest progress auto-save to Neon Postgres with no account required.</p>
       </div>
     </div>
   </div>
