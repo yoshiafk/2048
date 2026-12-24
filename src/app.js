@@ -100,6 +100,11 @@ const el = {
   questXpFill: document.getElementById('quest-xp-fill'),
   questShardsDisplay: document.getElementById('quest-shards-display'),
   questBestFloor: document.getElementById('quest-best-floor'),
+  campTabPlay: document.getElementById('camp-tab-play'),
+  campTabShrine: document.getElementById('camp-tab-shrine'),
+  shrineAvailDot: document.getElementById('shrine-avail-dot'),
+  questPanelPlay: document.getElementById('quest-panel-play'),
+  questPanelShrine: document.getElementById('quest-panel-shrine'),
   questAscensionRow: document.getElementById('quest-ascension-row'),
   ascensionBonusText: document.getElementById('ascension-bonus-text'),
   ascensionPills: document.getElementById('ascension-pills'),
@@ -120,7 +125,7 @@ const el = {
   bossName: document.getElementById('boss-name'),
   bossPhaseTag: document.getElementById('boss-phase-tag'),
   bossArmorTag: document.getElementById('boss-armor-tag'),
-  bossRunShards: document.getElementById('boss-run-shards'),
+  bossChainTag: document.getElementById('boss-chain-tag'),
   bossHpText: document.getElementById('boss-hp-text'),
   bossHpTrail: document.getElementById('boss-hp-trail'),
   bossHpFill: document.getElementById('boss-hp-fill'),
@@ -252,6 +257,7 @@ let waitingSw = null;
 
 // Quest Roguelike Runtime State
 let questPhase = 'camp'; // 'camp' | 'playing'
+let questCampTab = 'play'; // 'play' | 'shrine'
 let questRun = null;
 let selectedAscension = 0;
 let selectedOfferings = new Set();
@@ -898,10 +904,26 @@ function renderProfileUI() {
   }
 
   const anyOverforge = SHRINE_UPGRADES.some((u) => (p.upgrades[u.key] || 0) >= BASE_SHRINE_MAX);
+  const anyAffordableUpgrade = SHRINE_UPGRADES.some((u) => {
+    const lv = p.upgrades[u.key] || 0;
+    return lv < u.maxLevel && p.shards >= getUpgradeCost(u.key, lv);
+  });
+  if (el.shrineAvailDot) {
+    el.shrineAvailDot.classList.toggle('is-hidden', !anyAffordableUpgrade);
+  }
+  if (el.campTabPlay && el.campTabShrine && el.questPanelPlay && el.questPanelShrine) {
+    const isPlay = questCampTab !== 'shrine';
+    el.campTabPlay.classList.toggle('is-active', isPlay);
+    el.campTabPlay.setAttribute('aria-selected', String(isPlay));
+    el.campTabShrine.classList.toggle('is-active', !isPlay);
+    el.campTabShrine.setAttribute('aria-selected', String(!isPlay));
+    el.questPanelPlay.classList.toggle('is-hidden', !isPlay);
+    el.questPanelShrine.classList.toggle('is-hidden', isPlay);
+  }
   if (el.shrineTitleLabel) {
     el.shrineTitleLabel.textContent = anyOverforge
-      ? 'Shrine & Overforge (Lv.10)'
-      : 'Permanent Shrine Upgrades';
+      ? 'Shrine & Overforge'
+      : 'Shrine Upgrades';
   }
 
   if (el.shrineList) {
@@ -1125,8 +1147,13 @@ function updateQuestHud() {
   el.bossName.textContent = boss.name;
   el.bossHpText.textContent = `${boss.hp.toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
 
-  if (el.bossRunShards) {
-    el.bossRunShards.innerHTML = `${renderIcon('shard', { size: 11 })}<span>${questRun.shardsEarned}</span>`;
+  if (el.bossChainTag) {
+    const showChain = mergeStreak >= 2;
+    el.bossChainTag.classList.toggle('is-hidden', !showChain);
+    el.bossChainTag.classList.toggle('is-hot', mergeStreak >= 4);
+    if (showChain) {
+      el.bossChainTag.innerHTML = `${renderIcon(mergeStreak >= 5 ? 'bolt' : 'flame', { size: 10 })}<span>${mergeStreak}x</span>`;
+    }
   }
 
   if (el.bossPhaseTag) {
@@ -1202,9 +1229,11 @@ function updateStageVisibility() {
   el.questLobby.classList.toggle('is-hidden', !inQuestCamp);
   el.questHud.classList.toggle('is-hidden', !inActiveQuest);
 
-  // Hide score HUD bar in lobbies AND active Quest (where Boss Arena carries Shards & Combat HP)
+  // Hide score HUD bar in lobbies AND active Quest (where Boss Arena carries Combat HP)
   el.hudBar.classList.toggle('is-hidden', inLobby || inActiveQuest);
-  el.statusBanner.classList.toggle('is-hidden', inLobby);
+  if (inLobby) {
+    el.statusBanner.classList.add('is-hidden');
+  }
   el.boardFrame.classList.toggle('is-hidden', inLobby);
   el.powerupDock.classList.toggle('is-hidden', inLobby);
 
@@ -1368,86 +1397,61 @@ function updateStatusBanner() {
   el.streakPill.classList.remove('is-hot');
 
   if (activePowerUp === 'swap') {
+    el.statusBanner.classList.remove('is-hidden');
     el.statusBanner.classList.add('is-targeting');
     el.statusBadge.classList.remove('is-hidden');
     el.statusBadge.textContent = 'SWAP';
     el.statusText.textContent = swapFirstTileId
-      ? 'Now tap the second tile to trade places.'
-      : 'Tap any tile to pick it up.';
+      ? 'Tap second tile to swap.'
+      : 'Tap first tile to swap.';
     el.btnCancelPowerup.classList.remove('is-hidden');
     return;
   }
 
   if (activePowerUp === 'hammer') {
+    el.statusBanner.classList.remove('is-hidden');
     el.statusBanner.classList.add('is-targeting-hammer');
     el.statusBadge.classList.remove('is-hidden');
-    el.statusBadge.textContent = 'HAMMER';
+    el.statusBadge.textContent = 'SMASH';
     el.statusText.textContent =
       gameState.mode === 'battle' || gameState.mode === 'quest'
-        ? 'Tap a Stone/tile to smash, or Frozen/Scorched tile to clear.'
-        : 'Tap any tile to shatter it off the board.';
+        ? 'Tap tile/Stone to smash, or Ice/Scorch to clear.'
+        : 'Tap any tile to remove it.';
     el.btnCancelPowerup.classList.remove('is-hidden');
     return;
   }
 
   if (activePowerUp === 'double') {
+    el.statusBanner.classList.remove('is-hidden');
     el.statusBanner.classList.add('is-targeting');
     el.statusBadge.classList.remove('is-hidden');
-    el.statusBadge.textContent = 'x2 FORGE';
-    el.statusText.textContent = 'Tap any tile (up to 512) to double its value.';
+    el.statusBadge.textContent = 'x2';
+    el.statusText.textContent = 'Tap any tile (up to 512) to double it.';
     el.btnCancelPowerup.classList.remove('is-hidden');
     return;
   }
 
-  if (mergeStreak >= 2) {
-    el.streakPill.classList.remove('is-hidden');
-    const icon = renderIcon(mergeStreak >= 5 ? 'bolt' : 'flame', { size: 12 });
-    el.streakPill.innerHTML = `${icon}<span>${mergeStreak}x ${mergeStreak >= 5 ? 'HOT' : 'CHAIN'}</span>`;
-    if (mergeStreak >= 4) el.streakPill.classList.add('is-hot');
+  // Contextual-only banner during Quest urgent 1-turn Boss Lock / Telegraph warning
+  if (gameState.mode === 'quest' && questRun) {
+    if (questRun.lockedDirection) {
+      el.statusBanner.classList.remove('is-hidden');
+      el.statusBanner.classList.add('is-targeting-hammer');
+      el.statusBadge.classList.remove('is-hidden');
+      el.statusBadge.textContent = `NO ${questRun.lockedDirection.toUpperCase()}`;
+      el.statusText.textContent = `Direction locked for 1 move.`;
+      return;
+    }
+    if (questRun.telegraph) {
+      el.statusBanner.classList.remove('is-hidden');
+      el.statusBadge.classList.remove('is-hidden');
+      el.statusBadge.textContent = 'INCOMING';
+      el.statusText.textContent = 'Dodge marked cell or Stun Boss!';
+      return;
+    }
   }
 
-  if (gameState.mode === 'quest' && questRun) {
-    el.statusBadge.classList.remove('is-hidden');
-    if (questRun.lockedDirection) {
-      el.statusBanner.classList.add('is-targeting-hammer');
-      el.statusBadge.textContent = `NO ${questRun.lockedDirection.toUpperCase()}`;
-      el.statusText.textContent = `Boss locked ${questRun.lockedDirection.toUpperCase()} for 1 move.`;
-    } else if (questRun.telegraph) {
-      el.statusBadge.textContent = 'WARNING';
-      el.statusText.textContent = 'Dodge cell or Stun Boss now!';
-    } else if ((questRun.boss.armor || 0) > 0) {
-      el.statusBadge.textContent = `ARMOR ${questRun.boss.armor}`;
-      el.statusText.textContent = 'Hit 2x or 64+ merge to crack Armor.';
-    } else {
-      el.statusBadge.textContent = `FLOOR ${questRun.floor}`;
-      el.statusText.textContent = 'Hit 2x for Crit; multi-merge stuns.';
-    }
-  } else if (gameState.mode === 'battle') {
-    el.statusBadge.classList.remove('is-hidden');
-    el.statusBadge.textContent = battle.roomCode ? `ROOM ${battle.roomCode}` : '1v1';
-    el.statusText.textContent = 'Double/64: Freeze | Triple/128: Stone';
-  } else if (gameState.mode === 'daily') {
-    const num = getDailyNumber(gameState.dateKey);
-    const dateLabel = formatDailyDate(gameState.dateKey);
-    el.statusBadge.classList.remove('is-hidden');
-    el.statusBadge.textContent = `#${num}`;
-    const streakPart = dailyMeta.streak > 0 ? ` | ${dailyMeta.streak}d streak` : '';
-    el.statusText.textContent = `${dateLabel}${streakPart}`;
-  } else {
-    el.statusBadge.classList.add('is-hidden');
-    const maxTile = getMaxTile(gameState.tiles);
-    if (maxTile < 256) {
-      el.statusText.textContent = 'Forge 256 for +1 Undo. Reach 2048.';
-    } else if (maxTile < 512) {
-      el.statusText.textContent = 'Forge 512 to unlock +1 Swap.';
-    } else if (maxTile < 1024) {
-      el.statusText.textContent = 'Forge 1024 to unlock +1 Hammer.';
-    } else if (maxTile < 2048) {
-      el.statusText.textContent = 'One step from 2048: forge it to refill all power-ups.';
-    } else {
-      el.statusText.textContent = `Endless run | Highest forged tile: ${maxTile}`;
-    }
-  }
+  // Hide the permanent tip strip during normal play for a clean, calm board
+  el.statusBanner.classList.add('is-hidden');
 }
 
 function updateSwapSelectionVisuals() {
@@ -3043,6 +3047,18 @@ function initInputs() {
   el.modeBattleBtn.addEventListener('click', () => switchMode('battle'));
 
   // Quest Camp & Active Boss Controls
+  if (el.campTabPlay) {
+    el.campTabPlay.addEventListener('click', () => {
+      questCampTab = 'play';
+      renderProfileUI();
+    });
+  }
+  if (el.campTabShrine) {
+    el.campTabShrine.addEventListener('click', () => {
+      questCampTab = 'shrine';
+      renderProfileUI();
+    });
+  }
   el.btnQuestStart.addEventListener('click', () => startOrResumeQuestRun({ forceNew: false }));
   el.btnQuestNewRun.addEventListener('click', () => startOrResumeQuestRun({ forceNew: true }));
   el.btnQuestCamp.addEventListener('click', () => returnToQuestCamp());
@@ -3228,6 +3244,7 @@ function initInputs() {
       return;
     }
     if (overlayState === 'quest_run_summary') {
+      questCampTab = 'shrine';
       returnToQuestCamp();
       return;
     }

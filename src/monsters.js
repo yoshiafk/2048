@@ -148,24 +148,24 @@ export function renderMonsterPortrait(boss) {
 }
 
 export function getBossActionLabel(boss, telegraph = null) {
-  if (!boss || !boss.ability || boss.cooldown <= 0) return 'Observing';
+  if (!boss || !boss.ability || boss.cooldown <= 0) return 'Idle';
   const type = telegraph?.type || (
     boss.ability === 'alternate'
       ? (boss.castCount + 1) % 2 === 1 ? 'freeze' : 'stone'
       : boss.ability
   );
   const names = {
-    slime: boss.phase >= 2 ? '2x Ooze Split' : 'Ooze Split',
-    freeze: boss.phase >= 2 ? 'Flash Freeze' : 'Frost Lock',
-    stone: 'Stone Drop',
-    scorch: boss.phase >= 2 ? 'Dragonfire' : 'Ember Scorch',
-    scramble: 'Void Scramble',
-    prism: 'Prism Flare',
+    slime: boss.phase >= 2 ? '2x Split' : 'Split',
+    freeze: boss.phase >= 2 ? '2x Freeze' : 'Freeze',
+    stone: 'Stone',
+    scorch: boss.phase >= 2 ? 'Dragonfire' : 'Scorch',
+    scramble: 'Scramble',
+    prism: 'Prism',
     astral: 'Starfall'
   };
-  const baseName = names[type] || 'Boss Strike';
+  const baseName = names[type] || 'Strike';
   if (telegraph || boss.movesUntilCast <= 1) {
-    return `CASTING ${baseName.toUpperCase()}!`;
+    return `${baseName.toUpperCase()}!`;
   }
-  return `${baseName} in ${boss.movesUntilCast}mv`;
+  return `${baseName} ${boss.movesUntilCast}mv`;
 }

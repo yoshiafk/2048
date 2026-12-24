@@ -111,7 +111,7 @@
     </header>
 
     <main class="stage-main">
-      <!-- Quest Roguelike Camp / Upgrade Shrine View -->
+      <!-- Quest Roguelike Camp (Clean Play / Shrine Split) -->
       <section id="quest-lobby" class="battle-lobby is-hidden" aria-label="Quest Roguelike Camp">
         <div class="lobby-card quest-camp-card">
           <div class="quest-hero-bar">
@@ -127,37 +127,50 @@
             </div>
           </div>
 
-          <div id="quest-ascension-row" class="quest-ascension-row is-hidden">
-            <div class="ascension-label-wrap">
-              <span class="lobby-label">Ascension</span>
-              <span id="ascension-bonus-text" class="ascension-bonus-text">Standard</span>
-            </div>
-            <div id="ascension-pills" class="ascension-pills" role="group" aria-label="Ascension Tier"></div>
+          <div class="camp-subtabs" role="tablist" aria-label="Quest camp view">
+            <button id="camp-tab-play" class="camp-subtab is-active" role="tab" aria-selected="true" type="button">
+              Play
+            </button>
+            <button id="camp-tab-shrine" class="camp-subtab" role="tab" aria-selected="false" type="button">
+              Shrine
+              <span id="shrine-avail-dot" class="shrine-avail-dot is-hidden" aria-hidden="true"></span>
+            </button>
           </div>
 
-          <div id="quest-offerings-block" class="quest-offerings-block">
+          <div id="quest-panel-play" class="camp-panel">
+            <div id="quest-ascension-row" class="quest-ascension-row is-hidden">
+              <div class="ascension-label-wrap">
+                <span class="lobby-label">Ascension</span>
+                <span id="ascension-bonus-text" class="ascension-bonus-text">Standard</span>
+              </div>
+              <div id="ascension-pills" class="ascension-pills" role="group" aria-label="Ascension Tier"></div>
+            </div>
+
+            <div id="quest-offerings-block" class="quest-offerings-block">
+              <div class="shrine-header">
+                <span class="lobby-label">Run Boosts</span>
+                <span id="offerings-cost-hint" class="shrine-hint">Optional</span>
+              </div>
+              <div id="quest-offerings-list" class="offerings-grid"></div>
+            </div>
+
+            <div class="quest-cta-group">
+              <button id="btn-quest-start" class="btn-primary lobby-cta" type="button">
+                Start Quest Run
+              </button>
+              <button id="btn-quest-new-run" class="btn-secondary is-hidden" type="button">
+                New Run
+              </button>
+            </div>
+          </div>
+
+          <div id="quest-panel-shrine" class="camp-panel is-hidden">
             <div class="shrine-header">
-              <span class="lobby-label">Pre-Run Offerings</span>
-              <span id="offerings-cost-hint" class="shrine-hint">Optional boost</span>
+              <span id="shrine-title-label" class="lobby-label">Shrine Upgrades</span>
+              <span class="shrine-hint">Auto-saved</span>
             </div>
-            <div id="quest-offerings-list" class="offerings-grid"></div>
+            <div id="shrine-list" class="shrine-list"></div>
           </div>
-
-          <div class="quest-cta-group">
-            <button id="btn-quest-start" class="btn-primary lobby-cta" type="button">
-              Start Quest Run
-            </button>
-            <button id="btn-quest-new-run" class="btn-secondary is-hidden" type="button">
-              New Run
-            </button>
-          </div>
-
-          <div class="shrine-header">
-            <span id="shrine-title-label" class="lobby-label">Shrine Upgrades</span>
-            <span class="shrine-hint">Cloud saved</span>
-          </div>
-
-          <div id="shrine-list" class="shrine-list"></div>
         </div>
       </section>
 
@@ -178,7 +191,7 @@
                 <span id="boss-armor-tag" class="boss-armor-tag is-hidden"></span>
               </div>
               <div class="boss-top-actions">
-                <span id="boss-run-shards" class="boss-shards-mini">0 sh</span>
+                <span id="boss-chain-tag" class="boss-chain-tag is-hidden"></span>
                 <button id="btn-quest-camp" class="leave-btn" type="button">Camp</button>
               </div>
             </div>
@@ -193,7 +206,7 @@
             </div>
 
             <div class="boss-bottom-row">
-              <span id="boss-intent" class="boss-intent">Ooze Split in 5mv</span>
+              <span id="boss-intent" class="boss-intent">Split 5mv</span>
               <div id="quest-relic-strip" class="relic-strip" aria-label="Active relics"></div>
             </div>
           </div>
@@ -384,7 +397,7 @@
               <path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>
             </svg>
           </span>
-          <span class="pu-name">Hammer</span>
+          <span class="pu-name">Smash</span>
           <span id="pu-hammer-count" class="pu-count">1</span>
         </button>
 
@@ -395,7 +408,7 @@
               <path d="m4.5 15.5 5.5-5.5 5.5 5.5"/>
             </svg>
           </span>
-          <span class="pu-name">x2 Forge</span>
+          <span class="pu-name">x2</span>
           <span id="pu-double-count" class="pu-count">1</span>
         </button>
 
