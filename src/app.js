@@ -102,6 +102,8 @@ let activePowerUp = null; // null | 'swap' | 'hammer'
 let swapFirstTileId = null;
 let overlayState = null; // null | 'win' | 'daily_clear' | 'daily_crown' | 'gameover'
 let tileElements = new Map(); // tileId -> HTMLElement
+let retiringNodes = new Set();
+let transitionTimers = new Set();
 let boardMetrics = { cellSize: 80, gap: 11 };
 let toastTimer = null;
 let deferredInstallPrompt = null;
@@ -242,16 +244,37 @@ function createTileElement(tile) {
 
 function applyTileGeometry(node, tile) {
   const { x, y } = getTilePosition(tile.row, tile.col);
-  node.style.width = `${boardMetrics.cellSize}px`;
-  node.style.height = `${boardMetrics.cellSize}px`;
-  node.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  node.style.width = `${boardMetrics.cellSize.toFixed(2)}px`;
+  node.style.height = `${boardMetrics.cellSize.toFixed(2)}px`;
+  node.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
   const inner = node.firstElementChild;
   if (inner) {
     inner.style.fontSize = getTileFontSize(tile.value);
   }
 }
 
+function flushPendingTransitions() {
+  for (const timer of transitionTimers) {
+    clearTimeout(timer);
+  }
+  transitionTimers.clear();
+  for (const node of retiringNodes) {
+    node.remove();
+  }
+  retiringNodes.clear();
+}
+
+function scheduleCleanup(fn, delayMs) {
+  const id = setTimeout(() => {
+    transitionTimers.delete(id);
+    fn();
+  }, delayMs);
+  transitionTimers.add(id);
+  return id;
+}
+
 function clearTileDOM() {
+  flushPendingTransitions();
   el.tileLayer.innerHTML = '';
   tileElements.clear();
 }
@@ -260,7 +283,7 @@ function renderTilesFull() {
   clearTileDOM();
   for (const tile of gameState.tiles) {
     const node = createTileElement(tile);
-    if (tile.isNew) node.classList.add('is-new');
+    if (tile.isNew) node.classList.add('is-new-instant');
     el.tileLayer.appendChild(node);
     tileElements.set(tile.id, node);
   }
@@ -268,19 +291,33 @@ function renderTilesFull() {
 }
 
 function renderSlideTransition(result) {
-  // 1. Move retiring tiles to their merge target so they glide smoothly before vanishing
+  // Cleanly settle any in-flight retiring tiles from a rapid prior move
+  flushPendingTransitions();
+
+  // 1. Glide retiring tiles all the way into their merge destination
+  const batchRetired = [];
   for (const retired of result.retiredTiles) {
     const node = tileElements.get(retired.id);
     if (node) {
+      node.classList.remove('is-new', 'is-new-instant', 'is-merged', 'is-swapped', 'is-swapping');
       node.classList.add('is-retiring');
-      node.classList.remove('is-new', 'is-merged', 'is-swapped');
       applyTileGeometry(node, retired);
       tileElements.delete(retired.id);
-      setTimeout(() => node.remove(), 140);
+      retiringNodes.add(node);
+      batchRetired.push(node);
     }
   }
 
-  // 2. Update surviving tiles & mount newly created (merged / spawned) tiles
+  if (batchRetired.length > 0) {
+    scheduleCleanup(() => {
+      for (const node of batchRetired) {
+        node.remove();
+        retiringNodes.delete(node);
+      }
+    }, 150);
+  }
+
+  // 2. Remove any stale DOM nodes no longer in gameState
   const activeIds = new Set(gameState.tiles.map((t) => t.id));
   for (const [id, node] of tileElements.entries()) {
     if (!activeIds.has(id)) {
@@ -289,6 +326,7 @@ function renderSlideTransition(result) {
     }
   }
 
+  // 3. Glide surviving tiles & mount delayed merge/spawn tiles so impact feels cohesive
   for (const tile of gameState.tiles) {
     let node = tileElements.get(tile.id);
     if (!node) {
@@ -301,21 +339,26 @@ function renderSlideTransition(result) {
       el.tileLayer.appendChild(node);
       tileElements.set(tile.id, node);
     } else {
-      node.classList.remove('is-new', 'is-merged', 'is-swapped');
+      node.classList.remove('is-new', 'is-new-instant', 'is-merged', 'is-swapped', 'is-swapping');
       node.dataset.value = tile.value > 2048 ? 'super' : String(tile.value);
       applyTileGeometry(node, tile);
     }
   }
 
-  // 3. Particle shimmer on high merges (>= 128)
-  for (const merge of result.merges) {
-    if (merge.value >= 128) {
-      const { x, y } = getTileCenterOnCanvas(merge.row, merge.col);
-      particles.burst(x, y, merge.value, {
-        count: merge.value >= 1024 ? 22 : 13,
-        smash: false
-      });
-    }
+  // 4. Particle shimmer timed right at merge collision (~100ms)
+  if (result.merges.length > 0) {
+    const mergesSnapshot = result.merges;
+    scheduleCleanup(() => {
+      for (const merge of mergesSnapshot) {
+        if (merge.value >= 128) {
+          const { x, y } = getTileCenterOnCanvas(merge.row, merge.col);
+          particles.burst(x, y, merge.value, {
+            count: merge.value >= 1024 ? 22 : 13,
+            smash: false
+          });
+        }
+      }
+    }, 95);
   }
 }
 
@@ -591,6 +634,7 @@ function handleSlide(direction) {
   const result = slideBoard(gameState, direction);
   if (!result.moved) {
     bumpBoard(direction);
+    sound.playBump();
     triggerHaptic(6);
     return;
   }
@@ -598,46 +642,54 @@ function handleSlide(direction) {
   renderSlideTransition(result);
   persistCurrentState();
 
+  sound.playSlide();
   if (result.merges.length > 0) {
     popScoreDelta(result.scoreGain);
-    sound.playMerge(result.highestMerged, result.merges.length);
+    setTimeout(() => {
+      sound.playMerge(result.highestMerged, result.merges.length);
+    }, 65);
     triggerHaptic(result.highestMerged >= 128 ? [12, 18, 12] : 10);
   } else {
-    sound.playSlide();
     triggerHaptic(5);
   }
 
   if (result.unlockedRewards.length > 0) {
     showToast(result.unlockedRewards[result.unlockedRewards.length - 1].label);
+    if (!result.justWon) {
+      setTimeout(() => sound.playMilestone(), 140);
+    }
   }
 
   if (result.justDailyCleared) {
     recordDailyCleared(gameState.dateKey);
-    sound.playVictory();
+    setTimeout(() => sound.playVictory(), 120);
     updateHUD();
-    setTimeout(() => showOverlay('daily_clear'), 240);
+    setTimeout(() => showOverlay('daily_clear'), 260);
     return;
   }
 
   if (result.justDailyCrown) {
     recordDailyCleared(gameState.dateKey);
-    sound.playVictory();
+    setTimeout(() => sound.playVictory(), 120);
     updateHUD();
-    setTimeout(() => showOverlay('daily_crown'), 240);
+    setTimeout(() => showOverlay('daily_crown'), 260);
     return;
   }
 
   if (result.justWon && !gameState.keepPlaying) {
-    sound.playVictory();
+    setTimeout(() => sound.playVictory(), 120);
     updateHUD();
-    setTimeout(() => showOverlay('win'), 240);
+    setTimeout(() => showOverlay('win'), 260);
     return;
   }
 
   updateHUD();
 
   if (result.gameOver) {
-    setTimeout(() => showOverlay('gameover'), 260);
+    setTimeout(() => {
+      sound.playGameOver();
+      showOverlay('gameover');
+    }, 280);
   }
 }
 
@@ -745,13 +797,19 @@ function handleTileClick(tileId) {
     const nodeA = tileElements.get(res.tileA.id);
     const nodeB = tileElements.get(res.tileB.id);
     if (nodeA) {
+      nodeA.classList.remove('is-new', 'is-new-instant', 'is-merged', 'is-swapped');
+      nodeA.classList.add('is-swapping', 'is-swapped');
       applyTileGeometry(nodeA, res.tileA);
-      nodeA.classList.add('is-swapped');
     }
     if (nodeB) {
+      nodeB.classList.remove('is-new', 'is-new-instant', 'is-merged', 'is-swapped');
+      nodeB.classList.add('is-swapping', 'is-swapped');
       applyTileGeometry(nodeB, res.tileB);
-      nodeB.classList.add('is-swapped');
     }
+    scheduleCleanup(() => {
+      nodeA?.classList.remove('is-swapping', 'is-swapped');
+      nodeB?.classList.remove('is-swapping', 'is-swapped');
+    }, 240);
 
     sound.playSwap();
     triggerHaptic([10, 16, 10]);
@@ -989,23 +1047,45 @@ function initInputs() {
     }
   });
 
-  // Touch & Pointer Swipe Controls on Board
+  // Touch & Pointer Swipe Controls on Board — fires immediately on drag threshold for instant feel
   let pointerStart = null;
-  const SWIPE_THRESHOLD = 26;
+  const SWIPE_MOVE_THRESHOLD = 24;
+  const SWIPE_UP_THRESHOLD = 18;
 
   el.board.addEventListener('pointerdown', (e) => {
     if (activePowerUp || overlayState) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    pointerStart = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    pointerStart = { x: e.clientX, y: e.clientY, id: e.pointerId, triggered: false };
+    try {
+      el.board.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic events without active pointer
+    }
+  });
+
+  el.board.addEventListener('pointermove', (e) => {
+    if (!pointerStart || pointerStart.triggered || e.pointerId !== pointerStart.id) return;
+    const dx = e.clientX - pointerStart.x;
+    const dy = e.clientY - pointerStart.y;
+    if (Math.hypot(dx, dy) < SWIPE_MOVE_THRESHOLD) return;
+
+    pointerStart.triggered = true;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      handleSlide(dx > 0 ? 'right' : 'left');
+    } else {
+      handleSlide(dy > 0 ? 'down' : 'up');
+    }
   });
 
   el.board.addEventListener('pointerup', (e) => {
     if (!pointerStart || e.pointerId !== pointerStart.id) return;
-    const dx = e.clientX - pointerStart.x;
-    const dy = e.clientY - pointerStart.y;
+    const { x, y, triggered } = pointerStart;
     pointerStart = null;
+    if (triggered) return;
 
-    if (Math.hypot(dx, dy) < SWIPE_THRESHOLD) return;
+    const dx = e.clientX - x;
+    const dy = e.clientY - y;
+    if (Math.hypot(dx, dy) < SWIPE_UP_THRESHOLD) return;
     if (Math.abs(dx) > Math.abs(dy)) {
       handleSlide(dx > 0 ? 'right' : 'left');
     } else {

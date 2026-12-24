@@ -540,12 +540,25 @@ button:focus-visible,
   top: 0;
   left: 0;
   will-change: transform;
-  transition: transform 128ms cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout style;
+  transition: transform 135ms cubic-bezier(0.2, 0.95, 0.3, 1);
   z-index: 2;
 }
 
 .tile.is-retiring {
-  z-index: 1;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.tile.is-merged {
+  z-index: 3;
+}
+
+.tile.is-swapping {
+  z-index: 5;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tile-inner {
@@ -561,11 +574,12 @@ button:focus-visible,
   line-height: 1;
   background: var(--tile-2-bg);
   color: var(--tile-2-fg);
+  will-change: transform, opacity;
   box-shadow:
     var(--shadow-tile),
     inset 0 1px 0 rgba(255, 255, 255, 0.38),
     inset 0 -2px 0 rgba(0, 0, 0, 0.12);
-  transition: transform 130ms ease, box-shadow 150ms ease, filter 150ms ease;
+  transition: transform 140ms cubic-bezier(0.2, 0.95, 0.3, 1), box-shadow 150ms ease;
 }
 
 /* Ceramic Tile Value Colors */
@@ -599,13 +613,17 @@ button:focus-visible,
   color: var(--tile-super-fg);
 }
 
-/* Tile Animations */
+/* Tile Animations — timed to glide impact so sliding tiles visually collide before popping */
 .tile.is-new .tile-inner {
-  animation: tileSpawn 170ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: tileSpawn 185ms cubic-bezier(0.2, 0.95, 0.3, 1) 90ms both;
+}
+
+.tile.is-new-instant .tile-inner {
+  animation: tileSpawn 170ms cubic-bezier(0.2, 0.95, 0.3, 1) both;
 }
 
 .tile.is-merged .tile-inner {
-  animation: tilePop 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tilePop 185ms cubic-bezier(0.2, 0.95, 0.3, 1) 100ms both;
 }
 
 .tile.is-swapped .tile-inner {
@@ -613,19 +631,20 @@ button:focus-visible,
 }
 
 @keyframes tileSpawn {
-  0% { transform: scale(0.45); opacity: 0; }
+  0% { transform: scale(0.32); opacity: 0; }
+  68% { transform: scale(1.05); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
 
 @keyframes tilePop {
-  0% { transform: scale(0.88); }
-  52% { transform: scale(1.12); }
-  100% { transform: scale(1); }
+  0% { transform: scale(0.78); opacity: 0; }
+  35% { transform: scale(1.13); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
 
 @keyframes tileSwapPop {
-  0% { transform: scale(0.92); }
-  50% { transform: scale(1.08); }
+  0% { transform: scale(1); }
+  45% { transform: scale(1.09); }
   100% { transform: scale(1); }
 }
 
