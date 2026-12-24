@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>2048 — Tactile Puzzle with Power-Ups &amp; Daily Challenge</title>
+  <meta name="description" content="Play 2048 as an offline-ready PWA featuring tactile ceramic tiles, Undo, Swap, and Hammer power-ups, and a seeded Daily Challenge.">
+  <meta name="theme-color" content="#F6F2EA" id="meta-theme-color">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="2048">
+  <meta name="mobile-web-app-capable" content="yes">
+
+  <meta property="og:title" content="2048 — Tactile Puzzle">
+  <meta property="og:description" content="Slide, merge, and outsmart the board with Undo, Swap, and Hammer power-ups plus a deterministic Daily Challenge.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://2048.yoshiafk.dev">
+
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="/styles/main.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('y2048_theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = saved || (prefersDark ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#171513' : '#F6F2EA');
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icons/favicon.svg" alt="" class="brand-mark" width="32" height="32" aria-hidden="true">
+        <h1 class="brand-title">2048</h1>
+      </div>
+
+      <nav class="mode-switch" role="tablist" aria-label="Game mode">
+        <button id="mode-classic-btn" class="mode-tab is-active" role="tab" aria-selected="true" data-mode="classic" type="button">
+          Classic
+        </button>
+        <button id="mode-daily-btn" class="mode-tab" role="tab" aria-selected="false" data-mode="daily" type="button">
+          Daily
+          <span id="daily-dot" class="daily-dot" aria-hidden="true"></span>
+        </button>
+      </nav>
+
+      <div class="utility-actions">
+        <button id="btn-install" class="icon-btn is-hidden" type="button" aria-label="Install app" title="Install as app">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12"/>
+            <path d="m7 11 5 5 5-5"/>
+            <path d="M5 20h14"/>
+          </svg>
+        </button>
+        <button id="btn-sound" class="icon-btn" type="button" aria-label="Toggle sound" aria-pressed="true" title="Sound on">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg id="icon-sound-off" class="is-hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="22" y1="9" x2="16" y2="15"/>
+            <line x1="16" y1="9" x2="22" y2="15"/>
+          </svg>
+        </button>
+        <button id="btn-theme" class="icon-btn" type="button" aria-label="Switch color theme" title="Toggle theme">
+          <svg id="icon-theme-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/>
+            <path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/>
+            <path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+          </svg>
+          <svg id="icon-theme-moon" class="is-hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
+        <button id="btn-help" class="icon-btn" type="button" aria-label="How to play" title="How to play">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <path d="M12 17h.01"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="stage-main">
+      <!-- Score & Daily Context Strip -->
+      <section class="hud-bar" aria-label="Score and game controls">
+        <div class="score-group">
+          <div class="stat-pill">
+            <span class="stat-label">Score</span>
+            <span id="stat-score" class="stat-value">0</span>
+            <span id="score-delta" class="score-delta" aria-hidden="true"></span>
+          </div>
+          <div id="pill-secondary" class="stat-pill">
+            <span id="stat-secondary-label" class="stat-label">Best</span>
+            <span id="stat-secondary-value" class="stat-value">0</span>
+          </div>
+          <div id="pill-daily-meta" class="stat-pill stat-pill-daily is-hidden">
+            <span id="daily-meta-label" class="stat-label">Goal 1024</span>
+            <span id="daily-meta-value" class="stat-value">0 mv</span>
+          </div>
+        </div>
+
+        <div class="hud-actions">
+          <button id="btn-share-inline" class="action-pill action-pill-accent is-hidden" type="button">
+            Share
+          </button>
+          <button id="btn-new-game" class="action-pill" type="button" title="Start a new game (R)">
+            New
+          </button>
+        </div>
+      </section>
+
+      <!-- Context / Active Power-up Status Banner -->
+      <div id="status-banner" class="status-banner" role="status" aria-live="polite">
+        <div class="status-text-wrap">
+          <span id="status-badge" class="status-badge is-hidden"></span>
+          <span id="status-text" class="status-text">Merge matching tiles to forge 2048.</span>
+        </div>
+        <button id="btn-cancel-powerup" class="banner-cancel is-hidden" type="button">Cancel</button>
+      </div>
+
+      <!-- 4x4 Tactile Ceramic Board -->
+      <section class="board-frame" aria-label="2048 Game Board">
+        <div id="board" class="board" role="application" aria-label="4 by 4 sliding tile board" tabindex="0">
+          <div class="grid-wells" aria-hidden="true">
+            <div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div>
+            <div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div>
+            <div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div>
+            <div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div><div class="grid-well"></div>
+          </div>
+
+          <div id="tile-layer" class="tile-layer"></div>
+          <canvas id="particle-canvas" class="particle-canvas" aria-hidden="true"></canvas>
+
+          <!-- Overlay Modal inside Board for Win / Daily Clear / Game Over -->
+          <div id="board-overlay" class="board-overlay is-hidden" role="dialog" aria-modal="false" aria-labelledby="overlay-title">
+            <div class="overlay-card">
+              <span id="overlay-kicker" class="overlay-kicker">VICTORY</span>
+              <h2 id="overlay-title" class="overlay-title">2048 Forged</h2>
+              <p id="overlay-subtitle" class="overlay-subtitle">Keep merging to push your high score even further.</p>
+              <div id="overlay-stats" class="overlay-stats is-hidden"></div>
+              <div class="overlay-actions">
+                <button id="btn-overlay-primary" class="btn-primary" type="button">Keep Playing</button>
+                <button id="btn-overlay-secondary" class="btn-secondary" type="button">New Game</button>
+              </div>
+              <button id="btn-overlay-tertiary" class="btn-ghost is-hidden" type="button">Share Result</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tactile Power-Up Keycap Dock -->
+      <section class="powerup-dock" aria-label="Power-ups">
+        <button id="pu-undo" class="powerup-key" type="button" data-powerup="undo" aria-label="Undo last move">
+          <span class="pu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 14 4 9l5-5"/>
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>
+            </svg>
+          </span>
+          <span class="pu-meta">
+            <span class="pu-name">Undo</span>
+            <span class="pu-keyhint">Z</span>
+          </span>
+          <span id="pu-undo-count" class="pu-count">3</span>
+        </button>
+
+        <button id="pu-swap" class="powerup-key" type="button" data-powerup="swap" aria-label="Swap two tiles">
+          <span class="pu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m16 3 4 4-4 4"/>
+              <path d="M20 7H4"/>
+              <path d="m8 21-4-4 4-4"/>
+              <path d="M4 17h16"/>
+            </svg>
+          </span>
+          <span class="pu-meta">
+            <span class="pu-name">Swap</span>
+            <span class="pu-keyhint">X</span>
+          </span>
+          <span id="pu-swap-count" class="pu-count">2</span>
+        </button>
+
+        <button id="pu-hammer" class="powerup-key" type="button" data-powerup="hammer" aria-label="Hammer smash a tile">
+          <span class="pu-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9"/>
+              <path d="m18 15 4-4"/>
+              <path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-2.26a6 6 0 0 0-4.202-1.756L9 2.96l.92.82A6.18 6.18 0 0 1 12 8.4V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>
+            </svg>
+          </span>
+          <span class="pu-meta">
+            <span class="pu-name">Hammer</span>
+            <span class="pu-keyhint">C</span>
+          </span>
+          <span id="pu-hammer-count" class="pu-count">1</span>
+        </button>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p class="footer-keys">Arrows / WASD to slide &middot; Z Undo &middot; X Swap &middot; C Hammer</p>
+      <span id="offline-indicator" class="offline-indicator" title="Ready for offline play">Offline ready</span>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast is-hidden" role="status" aria-live="polite"></div>
+
+  <!-- How to Play Modal -->
+  <div id="help-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="help-modal-title" class="modal-title">How to Play</h2>
+        <button id="btn-close-help" class="icon-btn" type="button" aria-label="Close help">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-lead">Swipe or use <strong>Arrow keys / WASD</strong> to slide all tiles. Matching numbers merge into their sum.</p>
+
+        <div class="rule-list">
+          <div class="rule-item">
+            <div class="rule-tag">Undo (Z)</div>
+            <p>Step back one full move, restoring tile positions and score. Starts with <strong>3 charges</strong>.</p>
+          </div>
+          <div class="rule-item">
+            <div class="rule-tag">Swap (X)</div>
+            <p>Tap any two tiles to trade their positions — ideal for rescuing a high tile trapped away from your corner. Starts with <strong>2 charges</strong>.</p>
+          </div>
+          <div class="rule-item">
+            <div class="rule-tag">Hammer (C)</div>
+            <p>Shatter a single blocking tile to open up the board. Starts with <strong>1 charge</strong>.</p>
+          </div>
+          <div class="rule-item">
+            <div class="rule-tag">Daily Challenge</div>
+            <p>Every day generates a shared deterministic board seed. Forge <strong>1024</strong> to clear the daily puzzle (or <strong>2048</strong> for the Crown), build your streak, and share your emoji board.</p>
+          </div>
+        </div>
+
+        <p class="modal-footnote"><strong>Classic Milestones:</strong> Forging 256 grants +1 Undo, 512 grants +1 Swap, 1024 grants +1 Hammer, and 2048 grants +1 of each.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- iOS Install Guide Modal -->
+  <div id="ios-install-modal" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="ios-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="ios-modal-title" class="modal-title">Install 2048</h2>
+        <button id="btn-close-ios" class="icon-btn" type="button" aria-label="Close install instructions">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-lead">Add <strong>2048</strong> to your Home Screen for full-screen offline play:</p>
+        <ol class="ios-steps">
+          <li>Tap the <strong>Share</strong> button in Safari&rsquo;s toolbar.</li>
+          <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+          <li>Tap <strong>Add</strong> in the top-right corner.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/app.js"></script>
+</body>
+</html>
