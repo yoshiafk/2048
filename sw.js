@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yoshiafk-2048-v12';
+const CACHE_NAME = 'yoshiafk-2048-v13';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -54,8 +54,11 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept Battle multiplayer API endpoints
-  if (url.origin === self.location.origin && url.pathname.startsWith('/api/')) {
+  // Never intercept Battle multiplayer API or Vercel Web Analytics endpoints
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname.startsWith('/api/') || url.pathname.startsWith('/_vercel/'))
+  ) {
     return;
   }
 
